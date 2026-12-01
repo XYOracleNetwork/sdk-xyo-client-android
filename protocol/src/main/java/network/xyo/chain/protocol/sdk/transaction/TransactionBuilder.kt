@@ -67,45 +67,46 @@ class TransactionBuilder {
         val autoScript = payloadHashes.map { payloadHash -> "elevate|$payloadHash" }
         val transactionScript = (scripts + autoScript).distinct().ifEmpty { null }
         val addresses = signers.map { signer -> signer.addressString }
-        val previousHashes = signers.map { signer -> signer.previousHash?.toHexString() }
-        val normalizedFees = txFees.toHex().normalized()
+        return network.xyo.client.account.withSigningHistory(signers) { previousHashes ->
+            val normalizedFees = txFees.toHex().normalized()
 
-        val signable = SignableTransactionBoundWitness(
-            from = from,
-            chain = chainId,
-            nbf = nbfBlock.value,
-            exp = expBlock.value,
-            fees = normalizedFees,
-            script = transactionScript,
-            addresses = addresses,
-            payload_hashes = payloadHashes,
-            payload_schemas = payloads.map { payload -> payload.schema },
-            previous_hashes = previousHashes,
-            timestamp = null,
-        )
+            val signable = SignableTransactionBoundWitness(
+                from = from,
+                chain = chainId,
+                nbf = nbfBlock.value,
+                exp = expBlock.value,
+                fees = normalizedFees,
+                script = transactionScript,
+                addresses = addresses,
+                payload_hashes = payloadHashes,
+                payload_schemas = payloads.map { payload -> payload.schema },
+                previous_hashes = previousHashes,
+                timestamp = null,
+            )
 
-        val dataHash = JsonSerializable.sha256(signable, JsonSerializable.Companion.MetaExclusion.ALL_META)
-        val signatures = signers.map { signer -> JsonSerializable.bytesToHex(signer.sign(dataHash)) }
+            val dataHash = JsonSerializable.sha256(signable, JsonSerializable.Companion.MetaExclusion.ALL_META)
+            val signatures = signers.map { signer -> JsonSerializable.bytesToHex(signer.sign(dataHash)) }
 
-        val boundWitness = TransactionBoundWitness(
-            from = from,
-            chain = chainId,
-            nbf = nbfBlock.value,
-            exp = expBlock.value,
-            fees = normalizedFees,
-            script = transactionScript,
-            addresses = addresses,
-            payload_hashes = payloadHashes,
-            payload_schemas = payloads.map { payload -> payload.schema },
-            previous_hashes = previousHashes,
-            timestamp = null,
-            signatures = signatures,
-        )
+            val boundWitness = TransactionBoundWitness(
+                from = from,
+                chain = chainId,
+                nbf = nbfBlock.value,
+                exp = expBlock.value,
+                fees = normalizedFees,
+                script = transactionScript,
+                addresses = addresses,
+                payload_hashes = payloadHashes,
+                payload_schemas = payloads.map { payload -> payload.schema },
+                previous_hashes = previousHashes,
+                timestamp = null,
+                signatures = signatures,
+            )
 
-        return HydratedTransaction(
-            boundWitness = boundWitness,
-            payloads = payloads,
-        )
+            HydratedTransaction(
+                boundWitness = boundWitness,
+                payloads = payloads,
+            )
+        }
     }
 }
 

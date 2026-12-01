@@ -6,6 +6,12 @@ option java_package = "network.xyo.data";
 option java_outer_classname = "AccountPrefsDataStoreProtos";
 
 message AccountPrefsDataStore {
-  optional string account_key = 1;
+  optional string account_key = 1; // Legacy migration input only.
+  uint32 version = 2;
+  string algorithm = 3;
+  string address = 4;
+  bytes iv = 5;
+  bytes ciphertext = 6;
+  bool legacy_import = 7;
 
 }

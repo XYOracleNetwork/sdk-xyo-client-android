@@ -26,14 +26,11 @@ class QueryBoundWitnessBuilder : BoundWitnessBuilder() {
     }
 
     override suspend fun build(): Pair<QueryBoundWitness, List<Payload>> {
-        bw = QueryBoundWitness()
-        // override to support additional properties for query bound witnesses
-        return bw.let {
-            val qbw = it as QueryBoundWitness
-            qbw.query = this.queryHash.toHexString()
-            constructFields()
-            Pair(qbw, _payloads.toList())
-        }
+        val record = QueryBoundWitness().apply { query = queryHash.toHexString() }
+        val payloads = _payloads.toList()
+        constructFields(record)
+        bw = record
+        return record to payloads
     }
 
 }

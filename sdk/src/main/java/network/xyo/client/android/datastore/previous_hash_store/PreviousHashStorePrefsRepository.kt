@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import kotlinx.coroutines.flow.first
 import network.xyo.client.lib.hexStringToByteArray
-import network.xyo.client.account.model.PreviousHashStore
+import network.xyo.client.account.model.AtomicPreviousHashStore
 import network.xyo.client.settings.PreviousHashStorePreferences
 import network.xyo.client.settings.SettingsInterface
 import network.xyo.client.settings.defaultXyoSdkSettings
@@ -13,8 +13,8 @@ import network.xyo.data.PreviousHashPrefsDataStoreProtos.PreviousHashPrefsDataSt
 
 class PreviousHashStorePrefsRepository(
     context: Context,
-    settings: SettingsInterface = defaultXyoSdkSettings
-): PreviousHashStore {
+    private val settings: SettingsInterface = defaultXyoSdkSettings
+): AtomicPreviousHashStore {
     private val appContext = context.applicationContext
     private val previousHashStorePreferences: PreviousHashStorePreferences = settings.previousHashStorePreferences
 
@@ -23,6 +23,20 @@ class PreviousHashStorePrefsRepository(
     private var previousHashStorePrefsDataStore: DataStore<PreviousHashPrefsDataStore> = appContext.xyoPreviousHashDataStore(
         previousHashStorePreferences.fileName, previousHashStorePreferences.storagePath
     )
+
+    internal val file = appContext.historyFile(previousHashStorePreferences.fileName, previousHashStorePreferences.storagePath)
+
+    override val transactionKey: Any get() = file
+
+    override suspend fun <T> updateHeads(sign: suspend (Map<String, String>) -> Pair<T, Map<String, String>>): T {
+        var result: Result<T>? = null
+        previousHashStorePrefsDataStore.updateData { current ->
+            val (value, updates) = sign(current.addressToHashMap)
+            result = Result.success(value)
+            current.toBuilder().putAllAddressToHash(updates).build()
+        }
+        return checkNotNull(result).getOrThrow()
+    }
 
     @OptIn(ExperimentalStdlibApi::class)
     override suspend fun getItem(address: ByteArray): ByteArray? {
@@ -68,11 +82,11 @@ class PreviousHashStorePrefsRepository(
         private var INSTANCE: PreviousHashStorePrefsRepository? = null
 
         // Method to retrieve the singleton instance
-        fun getInstance(context: Context, settings: SettingsInterface = defaultXyoSdkSettings): PreviousHashStorePrefsRepository {
-            val newInstance = INSTANCE ?: synchronized(this) {
-                INSTANCE ?: PreviousHashStorePrefsRepository(context.applicationContext, settings).also { INSTANCE = it }
-            }
-            return newInstance
+        @Synchronized
+        fun getInstance(context: Context, settings: SettingsInterface? = null): PreviousHashStorePrefsRepository {
+            val current = INSTANCE
+            return if (current != null && (settings == null || current.settings === settings)) current
+            else refresh(context, settings ?: defaultXyoSdkSettings)
         }
 
         fun refresh(context: Context, settings: SettingsInterface = defaultXyoSdkSettings): PreviousHashStorePrefsRepository {

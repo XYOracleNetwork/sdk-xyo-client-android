@@ -4,7 +4,6 @@ import network.xyo.client.lib.JsonSerializable
 import network.xyo.client.account.model.Account
 import network.xyo.client.payload.Payload
 import network.xyo.client.payload.XyoValidationException
-import network.xyo.client.types.Hash
 
 @OptIn(ExperimentalStdlibApi::class)
 open class BoundWitnessBuilder {
@@ -44,13 +43,6 @@ open class BoundWitnessBuilder {
         return this
     }
 
-    @OptIn(ExperimentalStdlibApi::class)
-    private fun setPreviousHashes() {
-        bw.previous_hashes = _signers.map {
-            signer -> signer.previousHash?.toHexString()
-        }
-    }
-
     @Throws(XyoValidationException::class)
     fun <T: Payload>payload(schema: String, payload: T): BoundWitnessBuilder {
         payload.validate()
@@ -68,42 +60,30 @@ open class BoundWitnessBuilder {
         return this
     }
 
-    private suspend fun sign(hash: Hash): List<String> {
-        return _signers.map {
-            val sig = JsonSerializable.bytesToHex(it.sign(hash))
-            sig
-        }
-    }
-
     @OptIn(ExperimentalStdlibApi::class)
     protected suspend fun constructFields() {
-        // update json class properties
-        bw.payload_hashes = _payload_hashes
-        bw.payload_schemas = _payload_schemas
-        bw.previous_hashes = _signers.map {account -> account.previousHash?.toHexString()}
-        bw.addresses = addresses
-
-        // set client metadata ($-prefixed fields, not included in dataHash)
-        bw.__sourceQuery = _sourceQuery
-        bw.__destination = _destination
-
-        // construct fields involved in hashing
-        constructHashableFieldsFields()
+        constructFields(bw)
     }
 
-    private suspend fun constructHashableFieldsFields() {
-        // Note: Once fields are hashed, do not update class properties that are expected
-        // in the serialized version of the bw because they will invalidate the hash
-        setPreviousHashes()
-        val dataHash = bw.dataHash()
-        bw.__signatures = this.sign(dataHash)
+    protected suspend fun constructFields(record: BoundWitness) {
+        val signers = _signers.toList()
+        record.payload_hashes = _payload_hashes.toList()
+        record.payload_schemas = _payload_schemas.toList()
+        record.addresses = signers.map { it.addressString }
+        record.__sourceQuery = _sourceQuery
+        record.__destination = _destination
+        network.xyo.client.account.withSigningHistory(signers) { predecessors ->
+            record.previous_hashes = predecessors
+            val digest = record.dataHash()
+            record.__signatures = signers.map { JsonSerializable.bytesToHex(it.sign(digest)) }
+        }
     }
 
     open suspend fun build(): Pair<BoundWitness, List<Payload>> {
-        return bw.let {
-            // update fields
-            constructFields()
-            Pair(it, _payloads.toList())
-        }
+        val record = BoundWitness()
+        val payloads = _payloads.toList()
+        constructFields(record)
+        bw = record
+        return record to payloads
     }
 }

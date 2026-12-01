@@ -1,82 +1,88 @@
 package network.xyo.client.android.datastore.accounts
 
 import android.content.Context
-import android.util.Log
 import androidx.datastore.core.DataStore
-import network.xyo.data.AccountPrefsDataStoreProtos.AccountPrefsDataStore
-import kotlinx.coroutines.flow.first
 import network.xyo.client.account.Account
+import network.xyo.client.account.QuantAccount
+import network.xyo.client.account.model.Account as Signer
+import network.xyo.client.android.datastore.previous_hash_store.PreviousHashStorePrefsRepository
+import network.xyo.client.settings.LegacyAccountMigration
 import network.xyo.client.settings.AccountPreferences
 import network.xyo.client.settings.SettingsInterface
 import network.xyo.client.settings.defaultXyoSdkSettings
+import network.xyo.data.AccountPrefsDataStoreProtos.AccountPrefsDataStore as Record
 
-
-class AccountPrefsRepository(context: Context, settings: SettingsInterface = defaultXyoSdkSettings) {
-    private val appContext = context.applicationContext
+class AccountPrefsRepository(context: Context, private val settings: SettingsInterface = defaultXyoSdkSettings) {
     val accountPreferences: AccountPreferences = settings.accountPreferences
+    private val name = accountPreferences.fileName
+    private val path = accountPreferences.storagePath
+    private val store = context.applicationContext.xyoAccountDataStore(name, path)
+    private val envelope = AccountKeyEnvelope(accountFile(context.noBackupFilesDir, name, path).path)
+    private val history = PreviousHashStorePrefsRepository(context, settings)
 
-    // This should set the proper paths for the prefs datastore each time the the class is instantiated
-    @Volatile
-    private var accountPrefsDataStore: DataStore<AccountPrefsDataStore> = appContext.xyoAccountDataStore(
-        accountPreferences.fileName, accountPreferences.storagePath
-    )
-
-    suspend fun getAccount(): network.xyo.client.account.model.Account {
-        val saveKeyHex = getAccountKey()
-        return Account.fromPrivateKey(saveKeyHex)
+    private suspend fun restore(record: Record): Signer {
+        val signer = envelope.open(record)
+        val head = history.getItem(signer.address)
+        when (signer) {
+            is Account -> signer.bindHistory(history, head)
+            is QuantAccount -> signer.bindHistory(history, head)
+        }
+        return signer
     }
 
-    @OptIn(ExperimentalStdlibApi::class)
-    suspend fun initializeAccount(account: network.xyo.client.account.model.Account): network.xyo.client.account.model.Account? {
-        val savedKey = accountPrefsDataStore.data.first().accountKey
-        return if (savedKey.isNullOrEmpty()) {
-            setAccountKey(account.privateKey.toHexString())
-            account
+    private suspend fun resolveLegacy(record: Record): Record {
+        if (!record.legacyImport) return record
+        val original = envelope.open(record)
+        val privateBytes = original.privateKey
+        val quantum = QuantAccount(privateBytes)
+        val expected = (settings as? LegacyAccountMigration)?.expectedLegacySignerAddress
+        val chosen = if (expected != null) {
+            listOf(original, quantum).singleOrNull { it.addressString == expected }
+                ?: error("Legacy seed does not match the expected signer")
         } else {
-            Log.w("xyoClient", "Key already exists.  Clear it first before initializing prefs with new account")
-            null
+            val classicalHead = history.getItem(original.address)
+            val quantumHead = history.getItem(quantum.address)
+            check(classicalHead == null || quantumHead == null) { "Select the expected legacy signer address" }
+            // Older releases reopened untagged keys as classical. Retain a recoverable
+            // envelope when no history identifies the original import algorithm.
+            if (quantumHead == null) return record
+            if (quantumHead != null) quantum else original
         }
+        return envelope.seal(chosen)
     }
 
-    @OptIn(ExperimentalStdlibApi::class)
-    private suspend fun getAccountKey(): String {
-        val savedKey = accountPrefsDataStore.data.first().accountKey
-        return if (savedKey.isEmpty()) {
-            val newAccount: network.xyo.client.account.model.Account = Account.random()
-            setAccountKey(newAccount.privateKey.toHexString())
-            newAccount.privateKey.toHexString()
-        } else {
-            savedKey
+    suspend fun getAccount(): Signer {
+        val record = store.updateData {
+            if (it == Record.getDefaultInstance()) envelope.seal(Account.random()) else resolveLegacy(it)
         }
+        return restore(record)
     }
 
-    private suspend fun setAccountKey(accountKey: String): DataStore<AccountPrefsDataStore> {
-        accountPrefsDataStore.updateData { currentPrefs ->
-            currentPrefs.toBuilder()
-                .setAccountKey(accountKey)
-                .build()
+    suspend fun initializeAccount(account: Signer): Signer? {
+        var inserted = false
+        val committed = store.updateData {
+            if (it == Record.getDefaultInstance()) {
+                inserted = true
+                envelope.seal(account)
+            } else it
         }
-        return accountPrefsDataStore
+        return if (inserted) restore(committed) else null
     }
 
-    suspend fun clearSavedAccountKey(): DataStore<AccountPrefsDataStore> {
-        accountPrefsDataStore.updateData { currentPrefs ->
-            currentPrefs.toBuilder()
-                .setAccountKey("")
-                .build()
-        }
-        return accountPrefsDataStore
+    suspend fun clearSavedAccountKey(): DataStore<Record> {
+        store.updateData { Record.getDefaultInstance() }
+        return store
     }
 
     companion object {
         @Volatile
         private var INSTANCE: AccountPrefsRepository? = null
 
-        fun getInstance(context: Context, settings: SettingsInterface = defaultXyoSdkSettings): AccountPrefsRepository {
-            val newInstance = INSTANCE ?: synchronized(this) {
-                INSTANCE ?: AccountPrefsRepository(context.applicationContext, settings).also { INSTANCE = it }
-            }
-            return newInstance
+        @Synchronized
+        fun getInstance(context: Context, settings: SettingsInterface? = null): AccountPrefsRepository {
+            val current = INSTANCE
+            return if (current != null && (settings == null || current.settings === settings)) current
+            else refresh(context, settings ?: defaultXyoSdkSettings)
         }
 
         fun refresh(context: Context, settings: SettingsInterface = defaultXyoSdkSettings): AccountPrefsRepository {
