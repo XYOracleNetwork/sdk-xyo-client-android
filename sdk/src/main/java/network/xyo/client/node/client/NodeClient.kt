@@ -16,7 +16,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 
-class NodeClient(private val url: String, private val accountToUse: network.xyo.client.account.model.Account?) {
+class NodeClient @JvmOverloads constructor(
+    private val url: String,
+    private val accountToUse: network.xyo.client.account.model.Account?,
+    private val maxResponseBytes: Long = DEFAULT_JSON_RESPONSE_BYTES,
+) {
     private val _internalAccount = Account.random()
     private val okHttp = OkHttpClient()
 
@@ -45,7 +49,7 @@ class NodeClient(private val url: String, private val accountToUse: network.xyo.
                         PostQueryResult(null, arrayListOf(Error(response.message)))
                     } else {
                         PostQueryResult(
-                            QueryResponseWrapper.parse(response.body!!.string()),
+                            QueryResponseWrapper.parse(response.body.readBoundedJson(maxResponseBytes)),
                             null
                         )
                     }

@@ -12,6 +12,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
+import network.xyo.client.node.client.readBoundedJson
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -19,8 +20,17 @@ import kotlin.coroutines.resumeWithException
 
 class HttpRpcTransport(
     private val rpcUrl: String,
-    private val client: OkHttpClient = defaultClient(),
+    private val client: OkHttpClient,
+    private val maxResponseBytes: Long,
 ) : RpcTransport {
+
+    @JvmOverloads
+    constructor(rpcUrl: String, client: OkHttpClient = defaultClient()) :
+        this(rpcUrl, client, network.xyo.client.node.client.DEFAULT_JSON_RESPONSE_BYTES)
+
+    constructor(rpcUrl: String, maxResponseBytes: Long) : this(rpcUrl, defaultClient(), maxResponseBytes)
+
+    init { require(maxResponseBytes in 1..Int.MAX_VALUE.toLong()) }
 
     private val requestAdapter = rpcMoshi.adapter(JsonRpcRequest::class.java)
     private val responseAdapter = rpcMoshi.adapter(JsonRpcResponse::class.java)
@@ -55,8 +65,7 @@ class HttpRpcTransport(
 
                 override fun onResponse(call: Call, response: Response) {
                     try {
-                        val body = response.body?.string()
-                            ?: throw RpcTransportException("Empty response body for $method")
+                        val body = response.use { it.body.readBoundedJson(maxResponseBytes) }
                         continuation.resume(body)
                     } catch (e: Exception) {
                         continuation.resumeWithException(e)
