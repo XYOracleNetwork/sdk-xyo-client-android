@@ -24,7 +24,8 @@ fun createTransferPayload(
 }
 
 /**
- * Poll for transaction confirmation by hash.
+ * Poll until the viewer returns the requested transaction and any supplied attachments match its commitments.
+ * This checks record identity. Inclusion and finality require independently verified block evidence.
  * Matches JS confirmSubmittedTransaction().
  *
  * @param transactionViewer viewer to query for the transaction

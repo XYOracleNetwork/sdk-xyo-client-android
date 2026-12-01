@@ -28,7 +28,7 @@ fun timePayloadOf(hashes: List<String>, schemas: List<String>, payloads: List<Pa
     if (hashes.size != schemas.size) return null
     val index = schemas.indices.singleOrNull { schemas[it] == TimePayload.SCHEMA } ?: return null
     return payloads.filterIsInstance<TimePayload>().firstOrNull {
-        network.xyo.client.payload.PayloadHasher.hashHex(it) == hashes[index]
+        it.matchesCommitment(hashes[index])
     }
 }
 
@@ -37,19 +37,35 @@ fun timePayloadOf(hashes: List<String>, schemas: List<String>, payloads: List<Pa
 @Suppress("UNUSED_PARAMETER")
 fun epochOfBlock(boundWitnessEpoch: Long?, payloads: List<Payload>): Long? = boundWitnessEpoch
 
-private fun blockEpoch(epoch: Long?, hashes: List<String>, schemas: List<String>, payloads: List<Payload>): Long? {
+/** The committed form authenticates the clock only after the block itself has been validated. */
+sealed class BlockClock(val epoch: Long) {
+    class Committed(epoch: Long) : BlockClock(epoch)
+    class LegacyMetadata(epoch: Long) : BlockClock(epoch)
+}
+
+private fun resolveClock(epoch: Long?, hashes: List<String>, schemas: List<String>, payloads: List<Payload>): BlockClock? {
     if (hashes.size != schemas.size) return null
-    return if (TimePayload.SCHEMA in schemas) timePayloadOf(hashes, schemas, payloads)?.epoch else epoch
+    if (TimePayload.SCHEMA !in schemas) return epoch?.let { BlockClock.LegacyMetadata(it) }
+    return timePayloadOf(hashes, schemas, payloads)?.let { BlockClock.Committed(it.epoch) }
 }
 
-fun epochOfBlock(block: HydratedBlock): Long? = with(block.boundWitness) {
-    blockEpoch(epoch, payload_hashes, payload_schemas, block.payloads)
+fun clockOfBlock(block: HydratedBlock): BlockClock? = with(block.boundWitness) {
+    resolveClock(epoch, payload_hashes, payload_schemas, block.payloads)
 }
 
-fun epochOfBlock(block: SignedHydratedBlock): Long? = with(block.boundWitness) {
-    blockEpoch(epoch, payload_hashes, payload_schemas, block.payloads)
+fun clockOfBlock(block: SignedHydratedBlock): BlockClock? = with(block.boundWitness) {
+    resolveClock(epoch, payload_hashes, payload_schemas, block.payloads)
 }
 
-fun epochOfBlock(block: SignedHydratedBlockWithHashMeta): Long? = with(block.boundWitness) {
-    blockEpoch(epoch, payload_hashes, payload_schemas, block.payloads)
+fun clockOfBlock(block: SignedHydratedBlockWithHashMeta): BlockClock? = with(block.boundWitness) {
+    resolveClock(epoch, payload_hashes, payload_schemas, block.payloads)
 }
+
+@Deprecated("Use clockOfBlock to distinguish committed time from unsigned legacy metadata")
+fun epochOfBlock(block: HydratedBlock): Long? = clockOfBlock(block)?.epoch
+
+@Deprecated("Use clockOfBlock to distinguish committed time from unsigned legacy metadata")
+fun epochOfBlock(block: SignedHydratedBlock): Long? = clockOfBlock(block)?.epoch
+
+@Deprecated("Use clockOfBlock to distinguish committed time from unsigned legacy metadata")
+fun epochOfBlock(block: SignedHydratedBlockWithHashMeta): Long? = clockOfBlock(block)?.epoch

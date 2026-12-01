@@ -77,10 +77,13 @@ private fun parseBlockNumber(raw: Any?): XL1BlockNumber {
 private fun parseAttoXL1(raw: Any?): AttoXL1 {
     val value = when (raw) {
         is String -> {
-            val digits = raw.removePrefix("0x").removePrefix("0X")
+            val digits = if (raw.startsWith("0x", ignoreCase = true)) raw.substring(2) else raw
             require(digits.isNotEmpty() && digits.all { it in "0123456789abcdefABCDEF" }) { "Invalid hexadecimal balance" }
-            BigInteger(digits, 16)
+            val significant = digits.trimStart('0')
+            require(significant.length <= AttoXL1.MAX_VALUE.toString(16).length) { "Balance exceeds maximum" }
+            if (significant.isEmpty()) BigInteger.ZERO else BigInteger(significant, 16)
         }
+        is java.math.BigDecimal -> raw.toBigIntegerExact()
         is BigInteger -> raw
         is Byte, is Short, is Int, is Long -> BigInteger.valueOf((raw as Number).toLong())
         is Number -> {

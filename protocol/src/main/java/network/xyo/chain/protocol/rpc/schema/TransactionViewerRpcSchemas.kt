@@ -29,7 +29,7 @@ val TransactionViewerRpcSchemas: RpcSchemaMap = rpcSchemaMap {
 private fun parseTransactionByHash(raw: Any): SignedHydratedTransactionWithHashMeta {
     val tuple = raw as? List<Any?> ?: error("Expected transaction tuple [boundWitness, payloads]")
     val bwMap = tuple[0] as Map<String, Any?>
-    val payloadsList = tuple[1] as? List<Map<String, Any?>> ?: emptyList()
+    val payloadsList = tuple[1] as? List<Map<String, Any?>> ?: error("Expected transaction attachments")
     val hash = bwMap["_hash"] as? String ?: ""
     val boundWitness = rpcMoshi.adapter(SignedTransactionBoundWitness::class.java).fromJsonValue(bwMap)
         ?: error("Failed to deserialize SignedTransactionBoundWitness")
@@ -37,9 +37,15 @@ private fun parseTransactionByHash(raw: Any): SignedHydratedTransactionWithHashM
         rpcMoshi.adapter(Payload::class.java).fromJsonValue(payloadMap)
             ?: Payload(payloadMap["schema"] as? String ?: "unknown")
     }
-    val wire = rpcMoshi.adapter(Any::class.java).serializeNulls().toJson(bwMap)
-    val canonical = JsonSerializable.sortJson(wire, JsonSerializable.Companion.MetaExclusion.STORAGE_META)
+    fun canonical(value: Map<String, Any?>): String {
+        val wire = rpcMoshi.adapter(Any::class.java).serializeNulls().toJson(value)
+        return JsonSerializable.sortJson(wire, JsonSerializable.Companion.MetaExclusion.STORAGE_META)
+    }
+    val attachments = payloadsList.map { payload ->
+        val schema = payload["schema"] as? String ?: error("Missing attachment schema")
+        schema to JsonSerializable.bytesToHex(JsonSerializable.sha256(canonical(payload)))
+    }
     return SignedHydratedTransactionWithHashMeta(boundWitness, payloads, hash).apply {
-        bindWireIdentity(canonical)
+        bindWireIdentity(canonical(bwMap), attachments)
     }
 }

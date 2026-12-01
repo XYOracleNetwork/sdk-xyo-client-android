@@ -41,6 +41,11 @@ class JsonRpcAccountBalanceViewerTest {
             val amount = schema.parseResult(rpcMoshi, listOf(mapOf(testAddress to wire), raw[1]))
             assertEquals(AttoXL1.of(java.math.BigInteger(wire.removePrefix("0x"), 16)), amount.data[testAddress])
         }
+        for (invalid in listOf("0x0X10", "0x", "f".repeat(64))) {
+            org.junit.jupiter.api.assertThrows<IllegalArgumentException> {
+                schema.parseResult(rpcMoshi, listOf(mapOf(testAddress to invalid), raw[1]))
+            }
+        }
         assertEquals("abcd1234", parsed.qualification.head)
         assertEquals(XL1BlockRange(XL1BlockNumber(100), XL1BlockNumber(110)), parsed.qualification.range)
     }
