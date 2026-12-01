@@ -116,6 +116,10 @@ abstract class JsonSerializable: Serializable  {
          */
         private fun jsonNumberString(value: Number): String {
             val d = value.toDouble()
+            // JavaScript peers cannot distinguish adjacent integers outside this range.
+            require(d.isFinite() && kotlin.math.abs(d) <= 9_007_199_254_740_991.0) {
+                "Number exceeds the interoperable canonical JSON range"
+            }
             // If it's a whole number, render without decimal point
             if (d == d.toLong().toDouble() && d in Long.MIN_VALUE.toDouble()..Long.MAX_VALUE.toDouble()) {
                 return d.toLong().toString()

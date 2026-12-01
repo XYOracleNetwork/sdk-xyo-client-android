@@ -5,8 +5,6 @@ import network.xyo.client.account.model.AccountStatic
 import network.xyo.client.account.model.PreviousHashStore
 import network.xyo.client.lib.hexStringToByteArray
 import org.bouncycastle.jcajce.provider.digest.Keccak
-import org.bouncycastle.crypto.params.MLDSAKeyGenerationParameters
-import org.bouncycastle.crypto.generators.MLDSAKeyPairGenerator
 import org.bouncycastle.crypto.params.MLDSAParameters
 import org.bouncycastle.crypto.params.MLDSAPrivateKeyParameters
 import org.bouncycastle.crypto.params.MLDSAPublicKeyParameters
@@ -22,7 +20,7 @@ open class QuantAccount private constructor (
 ): Account {
 
     private constructor(seed: ByteArray, keyPair: Pair<MLDSAPrivateKeyParameters, MLDSAPublicKeyParameters>, previousHash: ByteArray?) : this(
-        seed,
+        seed.copyOf(),
         keyPair.first,
         keyPair.second,
         previousHash
@@ -46,7 +44,7 @@ open class QuantAccount private constructor (
         get() = _previousHash
         
     final override val privateKey: ByteArray
-        get() = _seed // The TS implementation maps privateKey to the 32-byte seed
+        get() = _seed.copyOf() // The TS implementation maps privateKey to the 32-byte seed
         
     final override val publicKey: ByteArray
         get() = _publicKeyParams.encoded
@@ -89,6 +87,16 @@ open class QuantAccount private constructor (
             return fromPrivateKey(seed)
         }
 
+        internal fun verifyWitness(address: String, key: ByteArray, hash: ByteArray, signature: ByteArray): Boolean {
+            if (key.size != 1952) return false
+            val derived = network.xyo.client.account.address.XyoAddress.encodeQuantAddress("qm65", addressFromPublicKey(key))
+            if (address != derived) return false
+            val verifier = MLDSASigner()
+            verifier.init(false, MLDSAPublicKeyParameters(MLDSAParameters.ml_dsa_65, key))
+            verifier.update(hash, 0, hash.size)
+            return verifier.verifySignature(signature)
+        }
+
         private fun addressFromPublicKey(publicKey: ByteArray): ByteArray {
             val keccak = Keccak.Digest256()
             keccak.update(publicKey)
@@ -98,22 +106,9 @@ open class QuantAccount private constructor (
         }
 
         private fun generateKeyPair(seed: ByteArray): Pair<MLDSAPrivateKeyParameters, MLDSAPublicKeyParameters> {
-            val generator = MLDSAKeyPairGenerator()
-            // Provide a determinisic SecureRandom that simply outputs the seed once
-            val deterministicRandom = object : SecureRandom() {
-                private var bytesProvided = 0
-                override fun nextBytes(bytes: ByteArray) {
-                    val toCopy = minOf(bytes.size, seed.size - bytesProvided)
-                    if (toCopy > 0) {
-                        System.arraycopy(seed, bytesProvided, bytes, 0, toCopy)
-                        bytesProvided += toCopy
-                    }
-                }
-            }
-            val keyGenParams = MLDSAKeyGenerationParameters(deterministicRandom, MLDSAParameters.ml_dsa_65)
-            generator.init(keyGenParams)
-            val keyPair = generator.generateKeyPair()
-            return Pair(keyPair.private as MLDSAPrivateKeyParameters, keyPair.public as MLDSAPublicKeyParameters)
+            require(seed.size == 32) { "An ML-DSA-65 private seed must contain exactly 32 bytes" }
+            val privateKey = MLDSAPrivateKeyParameters(MLDSAParameters.ml_dsa_65, seed)
+            return Pair(privateKey, privateKey.publicKeyParameters)
         }
     }
 }

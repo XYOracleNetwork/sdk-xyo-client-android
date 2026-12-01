@@ -6,8 +6,23 @@ fun interface BlockValidator {
     fun validate(block: BlockBoundWitness): List<ValidationError>
 }
 
-fun validateBlock(block: BlockBoundWitness, validators: List<BlockValidator>): List<ValidationError> {
-    return validateSdkBoundWitness(block, block) + validators.flatMap { it.validate(block) }
+@JvmOverloads
+fun validateBlock(
+    block: BlockBoundWitness,
+    validators: List<BlockValidator>,
+    resolvePublicKey: (String) -> ByteArray? = { null },
+): List<ValidationError> {
+    return validateSdkBoundWitness(block, block, preflight = false, resolvePublicKey = resolvePublicKey) + validators.flatMap { it.validate(block) }
+}
+
+/** Structural checks for an unsigned draft. Any signatures already present are still verified. */
+@JvmOverloads
+fun validateBlockPreflight(
+    block: BlockBoundWitness,
+    validators: List<BlockValidator>,
+    resolvePublicKey: (String) -> ByteArray? = { null },
+): List<ValidationError> {
+    return validateSdkBoundWitness(block, block, preflight = true, resolvePublicKey = resolvePublicKey) + validators.flatMap { it.validate(block) }
 }
 
 class BlockCumulativeBalanceValidator : BlockValidator {

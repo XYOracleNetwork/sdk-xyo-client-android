@@ -11,6 +11,21 @@ data class ValidationError(
     val message: String,
 )
 
-fun validateTransaction(transaction: TransactionBoundWitness, validators: List<TransactionValidator>): List<ValidationError> {
-    return validateSdkBoundWitness(transaction, transaction) + validators.flatMap { it.validate(transaction) }
+@JvmOverloads
+fun validateTransaction(
+    transaction: TransactionBoundWitness,
+    validators: List<TransactionValidator>,
+    resolvePublicKey: (String) -> ByteArray? = { null },
+): List<ValidationError> {
+    return validateSdkBoundWitness(transaction, transaction, preflight = false, resolvePublicKey = resolvePublicKey) + validators.flatMap { it.validate(transaction) }
+}
+
+/** Structural checks for an unsigned draft. Any signatures already present are still verified. */
+@JvmOverloads
+fun validateTransactionPreflight(
+    transaction: TransactionBoundWitness,
+    validators: List<TransactionValidator>,
+    resolvePublicKey: (String) -> ByteArray? = { null },
+): List<ValidationError> {
+    return validateSdkBoundWitness(transaction, transaction, preflight = true, resolvePublicKey = resolvePublicKey) + validators.flatMap { it.validate(transaction) }
 }

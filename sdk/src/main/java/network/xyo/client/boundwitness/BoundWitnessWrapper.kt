@@ -51,8 +51,7 @@ open class BoundWitnessWrapper<T : BoundWitness>(
         val matchingHashes = hashesBySchema(schema).toSet()
         @Suppress("UNCHECKED_CAST")
         return payloads.filter { payload ->
-            PayloadHasher.hashHex(payload) in matchingHashes ||
-            PayloadHasher.dataHashHex(payload) in matchingHashes
+            payload.schema == schema && PayloadHasher.hashHex(payload) in matchingHashes
         } as List<P>
     }
 
@@ -85,8 +84,7 @@ open class BoundWitnessWrapper<T : BoundWitness>(
      * Get payload hashes that are not found in the provided payloads list.
      */
     fun missingPayloads(): List<String> {
-        val availableHashes = payloads.map { PayloadHasher.hashHex(it) }.toSet() +
-            payloads.map { PayloadHasher.dataHashHex(it) }.toSet()
+        val availableHashes = payloads.map { PayloadHasher.hashHex(it) }.toSet()
         return boundwitness.payload_hashes.filter { it !in availableHashes }
     }
 
