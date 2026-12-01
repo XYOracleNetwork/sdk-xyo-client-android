@@ -1,71 +1,53 @@
 package network.xyo.client.witness
 
-import android.Manifest
 import android.content.Context
+import android.location.Location
 import androidx.test.core.app.ApplicationProvider
-import androidx.test.ext.junit.rules.ActivityScenarioRule
-import androidx.test.rule.GrantPermissionRule
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import androidx.test.filters.SdkSuppress
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import network.xyo.client.account.Account
-import network.xyo.client.lib.TestConstants
 import network.xyo.client.android.witness.XyoPanel
-import network.xyo.client.android.witness.location.info.LocationActivity
-import network.xyo.client.android.witness.location.info.LocationPayload
-import network.xyo.client.android.witness.location.info.LocationPayloadRaw
-import network.xyo.client.android.witness.location.info.XyoLocationWitness
-import org.junit.Before
-import org.junit.Rule
+import network.xyo.client.android.witness.location.info.*
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.jupiter.api.assertInstanceOf
 
+internal fun syntheticFix() = Location("fixture").apply {
+    latitude = 12.34567
+    longitude = -23.45678
+    altitude = 45.6789
+    speed = 4.567f
+    bearing = 56.789f
+    time = 1_700_000_000_000L
+    elapsedRealtimeNanos = 1_000_000L
+}
+
+@SdkSuppress(minSdkVersion = 26)
 class LocationWitnessTest {
-    @get:Rule
-    val permissionRule: GrantPermissionRule = GrantPermissionRule.grant(
-        Manifest.permission.ACCESS_FINE_LOCATION
-    )
-
-    @get:Rule
-    val activityRule = ActivityScenarioRule(LocationActivity::class.java)
-
-    lateinit var appContext: Context
-
-    @Before
-    fun useContext() {
-        this.appContext = ApplicationProvider.getApplicationContext()
-    }
-
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun testObserve()  {
-        CoroutineScope(Dispatchers.Main).launch {
-            val witness = XyoLocationWitness()
-            val locationPayload = witness.observe(appContext)?.first()
-
-            assertInstanceOf<LocationPayload>(locationPayload)
-            assert(locationPayload.schema == LocationPayload.SCHEMA)
-            assert(locationPayload.currentLocation != null)
-            assert(locationPayload.currentLocation?.coords?.latitude != null)
-            assert(locationPayload.currentLocation?.coords?.longitude != null)
-
-            val locationRawPayload = witness.observe(appContext)?.get(1)
-            assertInstanceOf<LocationPayloadRaw>(locationRawPayload)
-            assert(locationRawPayload.schema == LocationPayloadRaw.SCHEMA)
+    fun panelCapturesBothSignedPayloadsLocally() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val account = Account.random()
+        val fix = syntheticFix()
+        val witness = XyoLocationWitness(account) { XyoLocationCurrent.fromLocation(fix) }
+        val report = XyoPanel(context, account, arrayListOf(), listOf(witness)).reportAsyncQuery()
+        val payloads = report.payloads!!
+        assertEquals(listOf(LocationPayload.SCHEMA, LocationPayloadRaw.SCHEMA), payloads.map { it.schema })
+        val location = (payloads.first() as LocationPayload).currentLocation!!
+        assertEquals(fix.time, location.timestamp)
+        assertEquals(fix.latitude, location.coords.latitude, 0.0)
+        assertEquals(fix.time, (payloads.last() as LocationPayloadRaw).time)
+        assertEquals(payloads.map { it.hash().toHexString() }, report.bw.payload_hashes)
+        assertTrue(report.apiResults!!.isEmpty())
+        val ui = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+        val logs = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            ui.executeShellCommand("logcat -d --pid=" + android.os.Process.myPid() + " -s xyoClient")
+        ).bufferedReader().use { it.readText() }
+        for (value in listOf(fix.latitude, fix.longitude, fix.altitude, fix.speed, fix.bearing)) {
+            assertFalse(logs.contains(value.toString()))
         }
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class, ExperimentalStdlibApi::class)
-    @Test
-    fun testInsidePanel() {
-        runBlocking {
-            val panel = XyoPanel(appContext, Account.random(), arrayListOf(Pair("${TestConstants.nodeUrlBeta}/Archivist", null)), listOf(XyoLocationWitness()))
-            val result = panel.reportAsyncQuery()
-            result.payloads?.forEach{ payload ->
-                val hash = payload.dataHash().toHexString()
-                assert(result.bw.payload_hashes.contains(hash))
-            }
-        }
+        assertNull(XyoLocationCurrent.fromLocation(fix, 1, 2_000_001))
+        assertNotNull(XyoLocationCurrent.fromLocation(fix, 1, 2_000_000))
     }
 }

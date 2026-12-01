@@ -12,6 +12,14 @@ import org.junit.jupiter.api.assertInstanceOf
 
 class SystemInfoWitnessTest {
     @Test
+    fun repeatedWifiSnapshotsDoNotExhaustCallbackQuota() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        repeat(120) {
+            network.xyo.client.android.witness.system.info.XyoSystemInfoNetworkWifi.detect(context)
+        }
+    }
+
+    @Test
     fun testObserve()  {
         // Get the application context
         val context = ApplicationProvider.getApplicationContext<Context>()

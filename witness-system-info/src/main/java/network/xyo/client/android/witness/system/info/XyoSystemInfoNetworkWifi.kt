@@ -4,17 +4,12 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
-import android.net.ConnectivityManager.NetworkCallback
-import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.net.wifi.WifiInfo
 import android.os.Build
 import com.squareup.moshi.JsonClass
 import network.xyo.client.android.lib.hasPermission
 import java.net.NetworkInterface
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 @JsonClass(generateAdapter = true)
 
@@ -31,62 +26,12 @@ class XyoSystemInfoNetworkWifi (
     companion object {
         @SuppressLint("HardwareIds")
         fun detect(context: Context): XyoSystemInfoNetworkWifi? {
-            // Accessing Wifi network requires CHANGE_NETWORK_STATE permission
-            if (!hasPermission(context, Manifest.permission.CHANGE_NETWORK_STATE)) {
-                return null
-            }
-            // setup latch and wifiInfo inside companion so it isn't shared across instances
-            val latch = CountDownLatch(1)
-            val wifiInfo = accessNetworkChanges(context, latch)
-
-            try {
-                // Wait for up to 5 seconds for the network capabilities
-                latch.await(5, TimeUnit.SECONDS)
-                val connectivityManager = context.getSystemService(ConnectivityManager::class.java)
-
-                val network = connectivityManager.activeNetwork
-                val networkCaps = connectivityManager.getNetworkCapabilities(network)
-                if (networkCaps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
-                    return XyoSystemInfoNetworkWifi(
-                        getIpAddress(),
-                        wifiInfo?.macAddress,
-                        wifiInfo?.rssi,
-                        wifiInfo?.ssid?.replace("\"", "")
-                    )
-                }
-                return null
-            } catch (e: InterruptedException) {
-                e.printStackTrace()
-            }
-            return null
-        }
-
-        private fun accessNetworkChanges(context: Context, latch: CountDownLatch): WifiInfo? {
-            var wifiInfo: WifiInfo? = null
-            val request = NetworkRequest.Builder()
-                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                .build()
-
-            val connectivityManager = context.getSystemService(ConnectivityManager::class.java)
-
-            val networkCallback = object : NetworkCallback() {
-                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        val localWifiInfo = networkCapabilities.transportInfo as? WifiInfo
-                        wifiInfo = localWifiInfo
-                    }
-                    // countDown to zero to lift the latch
-                    latch.countDown()
-                }
-            }
-
-            // For requesting a network
-            connectivityManager.requestNetwork(request, networkCallback)
-
-            // For listening to network changes
-            connectivityManager.registerNetworkCallback(request, networkCallback)
-
-            return wifiInfo
+            if (!hasPermission(context, Manifest.permission.ACCESS_NETWORK_STATE)) return null
+            val manager = context.getSystemService(ConnectivityManager::class.java) ?: return null
+            val caps = manager.getNetworkCapabilities(manager.activeNetwork) ?: return null
+            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return null
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) caps.transportInfo as? WifiInfo else null
+            return XyoSystemInfoNetworkWifi(getIpAddress(), info?.macAddress, info?.rssi, info?.ssid?.trim('"'))
         }
 
         private fun getIpAddress(): String? {

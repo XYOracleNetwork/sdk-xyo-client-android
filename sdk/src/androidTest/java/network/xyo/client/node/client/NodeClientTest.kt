@@ -3,6 +3,7 @@ package network.xyo.client.node.client
 import android.content.Context
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import network.xyo.client.lib.TestConstants
 import network.xyo.client.account.Account
@@ -20,6 +21,8 @@ class DiscoverPayload : Payload(SCHEMA) {
 }
 
 class NodeClientTest {
+    private fun integrationArchivist(url: String) = ArchivistWrapper(NodeClient(url, Account.random()))
+
     private val apiDomainBeta = "${TestConstants.nodeUrlBeta}/Archivist"
 
     private lateinit var appContext: Context
@@ -43,25 +46,37 @@ class NodeClientTest {
         }
     }
 
-    /*
-    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun discoverTestLocal() {
-        val account = Account.random()
-        val client = NodeClient(TestConstants.nodeUrlBeta, account)
-        val query = XyoPayload("network.xyo.query.module.discover")
-
-        runBlocking {
-            val postResult = client.query(query, null, null)
-            assertEquals(null, postResult.errors)
+    fun localArchivistReceivesDifferentSessionSigners() = runBlocking {
+        java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
+            server.soTimeout = 10000
+            val received = async(kotlinx.coroutines.Dispatchers.IO) {
+                List(2) {
+                    server.accept().use { socket ->
+                        socket.soTimeout = 10000
+                        val input = socket.getInputStream().bufferedReader(Charsets.US_ASCII)
+                        val headers = generateSequence { input.readLine() }.takeWhile { it.isNotEmpty() }.toList()
+                        val length = headers.single { it.startsWith("Content-Length:", true) }.substringAfter(':').trim().toInt()
+                        val body = CharArray(length)
+                        var offset = 0
+                        while (offset < length) {
+                            val read = input.read(body, offset, length - offset)
+                            check(read > 0)
+                            offset += read
+                        }
+                        socket.getOutputStream().write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n".toByteArray())
+                        org.json.JSONArray(String(body)).getJSONObject(0).getJSONArray("addresses").getString(0)
+                    }
+                }
+            }
+            repeat(2) { integrationArchivist("http://127.0.0.1:" + server.localPort).insert(emptyList()) }
+            assertEquals(2, received.await().distinct().size)
         }
     }
-     */
 
     @Test
     fun archivistInsertTest() {
-        val archivist = ArchivistWrapper(NodeClient(apiDomainBeta,
-            TestConstants.TestAccount))
+        val archivist = integrationArchivist(apiDomainBeta)
 
         val payloads = arrayListOf(TestConstants.debugPayload)
 

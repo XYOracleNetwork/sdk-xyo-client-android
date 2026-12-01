@@ -4,12 +4,11 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.location.Location
 import android.os.Build
-import android.util.Log
+import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import com.google.android.gms.location.LocationServices
 import com.squareup.moshi.JsonClass
 import kotlinx.coroutines.suspendCancellableCoroutine
-import network.xyo.client.lib.JsonSerializable
 import kotlin.coroutines.resumeWithException
 
 @JsonClass(generateAdapter = true)
@@ -18,23 +17,17 @@ class XyoLocationCurrent {
 
         @RequiresApi(Build.VERSION_CODES.O)
         @SuppressLint("MissingPermission")
-        suspend fun detect(context: Context): Pair<LocationPayload, LocationPayloadRaw>? {
+        @JvmOverloads
+        suspend fun detect(context: Context, maxAgeMillis: Long? = null): Pair<LocationPayload, LocationPayloadRaw>? {
+            require(maxAgeMillis == null || maxAgeMillis >= 0)
             if (LocationPermissions.check((context)) && LocationPermissions.checkGooglePlayServices(context)) {
                 val fusedLocationProviderClient = LocationServices.getFusedLocationProviderClient(context)
                 return suspendCancellableCoroutine { continuation ->
                     fusedLocationProviderClient.lastLocation
                         .addOnSuccessListener { location ->
-                            if (location == null) {
-                                continuation.resumeWith(Result.success(null))
-                                return@addOnSuccessListener
-                            }
-
-                            val locationRaw = buildRawLocationPayload(location)
-                            val coordinates = setCoordinatesFromLocation(location)
-                            val currentLocation = CurrentLocation(coordinates, System.currentTimeMillis())
-
-                            // Resume the coroutine with the retrieved location
-                            continuation.resumeWith(Result.success(Pair(LocationPayload(currentLocation), locationRaw)))
+                            continuation.resumeWith(Result.success(location?.let {
+                                fromLocation(it, maxAgeMillis)
+                            }))
                         }
                         .addOnFailureListener { exception ->
                             // Resume the coroutine with an exception if the task fails
@@ -45,9 +38,18 @@ class XyoLocationCurrent {
             return null
         }
 
-        private fun setCoordinatesFromLocation(location: Location): Coordinates {
-            Log.i("xyoClient", "Inside setCoordinatesFromLocation")
-
+        @RequiresApi(Build.VERSION_CODES.O)
+        internal fun fromLocation(
+            location: Location,
+            maxAgeMillis: Long? = null,
+            nowNanos: Long = SystemClock.elapsedRealtimeNanos()
+        ): Pair<LocationPayload, LocationPayloadRaw>? {
+            if (maxAgeMillis != null) {
+                require(maxAgeMillis >= 0)
+                val acquired = location.elapsedRealtimeNanos
+                if (acquired <= 0L || acquired > nowNanos ||
+                    nowNanos - acquired > java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(maxAgeMillis)) return null
+            }
             val coordinates = Coordinates(
                 location.accuracy,
                 location.altitude,
@@ -57,9 +59,7 @@ class XyoLocationCurrent {
                 location.longitude,
                 location.speed
             )
-            val serialized = JsonSerializable.toJson(coordinates)
-            Log.i("xyoClient", "serialized Coordinates: $serialized")
-            return coordinates
+            return LocationPayload(CurrentLocation(coordinates, location.time)) to buildRawLocationPayload(location)
         }
 
         @RequiresApi(Build.VERSION_CODES.O)
