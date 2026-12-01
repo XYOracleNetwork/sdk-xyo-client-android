@@ -12,11 +12,15 @@ import network.xyo.client.boundwitness.BoundWitness
 import network.xyo.client.payload.Payload
 import network.xyo.client.android.settings.XyoSdk
 
-open class WitnessLocationHandler : WitnessHandlerInterface<Triple<BoundWitness?, Payload?, Payload?>> {
+open class WitnessLocationHandler internal constructor(
+    private val createWitness: (network.xyo.client.account.model.Account) -> XyoLocationWitness
+) : WitnessHandlerInterface<Triple<BoundWitness?, Payload?, Payload?>> {
+    constructor() : this({ XyoLocationWitness(it) })
+
     override suspend fun witness(context: Context, nodeUrlsAndAccounts: ArrayList<Pair<String, Account?>>): WitnessResult<Triple<BoundWitness?, Payload?, Payload?>> {
         val account = XyoSdk.getInstance(context.applicationContext).getAccount(context)
         val panel = XyoPanel(context, account, nodeUrlsAndAccounts, listOf(
-            XyoLocationWitness(account)
+            createWitness(account)
         ))
         return getLocation(panel)
     }
@@ -39,7 +43,7 @@ open class WitnessLocationHandler : WitnessHandlerInterface<Triple<BoundWitness?
                     }
 
                     // target the first result because we are only looking at a single location witness
-                    val apiErrors = result.apiResults?.first()?.errors
+                    val apiErrors = result.apiResults?.firstOrNull()?.errors
                     if (!apiErrors.isNullOrEmpty()) {
                         errors.addAll(apiErrors)
                     }
