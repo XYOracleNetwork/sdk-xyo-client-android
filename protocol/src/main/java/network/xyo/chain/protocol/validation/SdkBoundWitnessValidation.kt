@@ -1,5 +1,6 @@
 package network.xyo.chain.protocol.validation
 
+import network.xyo.client.lib.JsonSerializable
 import network.xyo.client.boundwitness.BoundWitnessValidator
 import network.xyo.client.boundwitness.model.BoundWitnessFields
 import network.xyo.client.boundwitness.model.BoundWitnessMeta
@@ -24,34 +25,24 @@ private fun sdkErrorCode(message: String): String {
 internal fun validateSdkBoundWitness(
     fields: BoundWitnessFields,
     meta: BoundWitnessMeta,
+    preflight: Boolean,
+    resolvePublicKey: (String) -> ByteArray? = { null },
 ): List<ValidationError> {
-    val validator = BoundWitnessValidator(fields, meta)
-    val sdkErrors = buildList {
+    val verifySignatures = !preflight || meta.__signatures.isNotEmpty()
+    val digest = if (verifySignatures) {
+        try {
+            JsonSerializable.sha256(JsonSerializable.toJson(fields, JsonSerializable.Companion.MetaExclusion.ALL_META))
+        } catch (e: IllegalArgumentException) {
+            return listOf(ValidationError("INVALID_SIGNING_DATA", e.message ?: "Invalid signing data"))
+        }
+    } else null
+    val validator = BoundWitnessValidator(fields, meta, digest, resolvePublicKey)
+    val errors = if (verifySignatures) validator.validate() else buildList {
         addAll(validator.schema())
         addAll(validator.addresses())
         addAll(validator.previousHashes())
         addAll(validator.validatePayloadHashesLength())
         addAll(validator.schemas())
-
-        // Protocol validation is used for both pre-sign and post-sign witnesses.
-        // Only enforce signature-related structural checks when signatures exist.
-        if (meta.__signatures.isNotEmpty()) {
-            addAll(validator.signatures())
-        }
     }
-
-    val protocolErrors = sdkErrors.map {
-        ValidationError(sdkErrorCode(it.message.orEmpty()), it.message.orEmpty())
-    }.toMutableList()
-
-    if (meta.__signatures.isNotEmpty() && meta.__signatures.size != fields.addresses.size) {
-        protocolErrors.add(
-            ValidationError(
-                "SIGNATURE_MISMATCH",
-                "signatures length (${meta.__signatures.size}) must match addresses length (${fields.addresses.size})",
-            )
-        )
-    }
-
-    return protocolErrors
+    return errors.map { ValidationError(sdkErrorCode(it.message.orEmpty()), it.message.orEmpty()) }
 }

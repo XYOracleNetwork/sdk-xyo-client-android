@@ -45,14 +45,14 @@ class BlockValidationTest {
     @Test
     fun `validateBlock runs all validators`() {
         val block = validBlock()
-        val errors = validateBlock(block, listOf(BlockCumulativeBalanceValidator()))
+        val errors = validateBlockPreflight(block, listOf(BlockCumulativeBalanceValidator()))
         assertTrue(errors.isEmpty())
     }
 
     @Test
     fun `validateBlock includes sdk bound witness validation`() {
         val block = validBlock().copy(previous_hashes = emptyList())
-        val errors = validateBlock(block, emptyList())
+        val errors = validateBlockPreflight(block, emptyList())
         assertTrue(errors.any { it.code == "PREVIOUS_HASH_MISMATCH" })
     }
 }

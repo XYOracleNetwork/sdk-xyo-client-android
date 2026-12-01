@@ -150,7 +150,7 @@ class TransactionValidationTest {
             TransactionGasValidator(),
             TransactionTransfersValidator(),
         )
-        val errors = validateTransaction(tx, validators)
+        val errors = validateTransactionPreflight(tx, validators)
         assertTrue(errors.isEmpty())
     }
 
@@ -165,14 +165,14 @@ class TransactionValidationTest {
             TransactionDurationValidator(),
             TransactionFromValidator(),
         )
-        val errors = validateTransaction(tx, validators)
+        val errors = validateTransactionPreflight(tx, validators)
         assertEquals(2, errors.size)
     }
 
     @Test
     fun `validateTransaction includes sdk bound witness validation`() {
         val tx = validTransaction().copy(previous_hashes = emptyList())
-        val errors = validateTransaction(tx, emptyList())
+        val errors = validateTransactionPreflight(tx, emptyList())
         assertTrue(errors.any { it.code == "PREVIOUS_HASH_MISMATCH" })
     }
 }

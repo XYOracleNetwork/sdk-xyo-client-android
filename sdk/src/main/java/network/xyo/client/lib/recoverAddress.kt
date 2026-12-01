@@ -1,6 +1,8 @@
 package network.xyo.client.lib
 
+import org.bouncycastle.crypto.ec.CustomNamedCurves
 import org.bouncycastle.jcajce.provider.digest.Keccak
+import org.bouncycastle.math.ec.ECAlgorithms
 import java.math.BigInteger
 
 data class Point(val x: BigInteger, val y: BigInteger) {
@@ -51,29 +53,27 @@ fun pointAdd(p: Point, q: Point): Point {
 // Point doubling on the elliptic curve
 fun pointDouble(p: Point): Point = pointAdd(p, p)
 
-// Recover public key from signature
+private val secp256k1 = CustomNamedCurves.getByName("secp256k1")
+
+/** Recover Q from a valid ECDSA scalar pair and a checked compressed curve point. */
 fun recoverPublicKey(messageHash: BigInteger, r: BigInteger, s: BigInteger, v: Int): Point? {
-    val isYEven = (v % 2 == 0)
-    val x = r.add(Secp256k1CurveConstants.n.multiply(BigInteger.valueOf((v / 2).toLong())))
-
-    if (x >= Secp256k1CurveConstants.p) return null
-
-    // Calculate y-coordinate
-    val alpha = (x.pow(3) + Secp256k1CurveConstants.a * x + Secp256k1CurveConstants.b).mod(Secp256k1CurveConstants.p)
-    val beta = alpha.modPow((Secp256k1CurveConstants.p + BigInteger.ONE).shiftRight(2), Secp256k1CurveConstants.p)
-    val y = if (beta.testBit(0) == isYEven) beta else Secp256k1CurveConstants.p - beta
-
-    val rPoint = Point(x, y)
-
-    // Calculate e and r^-1
-    val e = messageHash
-    val rInv = r.modInverse(Secp256k1CurveConstants.n)
-
-    // Public key Q = r^-1 * (s * R - e * G)
-    val sR = pointMultiply(s, rPoint)
-    val eG = pointMultiply(e, Secp256k1CurveConstants.g)
-
-    return pointMultiply(rInv, pointAdd(sR, Point(eG.x, Secp256k1CurveConstants.p - eG.y)))
+    val n = secp256k1.n
+    if (v !in 0..3 || r.signum() <= 0 || r >= n || s.signum() <= 0 || s >= n) return null
+    val x = r + n * BigInteger.valueOf((v / 2).toLong())
+    if (x >= secp256k1.curve.field.characteristic) return null
+    val encoded = byteArrayOf((2 + v % 2).toByte()) + x.toByteArrayPadded(32)
+    val point = try {
+        secp256k1.curve.decodePoint(encoded)
+    } catch (invalid: IllegalArgumentException) {
+        return null
+    }
+    val inverse = r.modInverse(n)
+    val key = ECAlgorithms.sumOfTwoMultiplies(
+        secp256k1.g, messageHash.negate().multiply(inverse).mod(n),
+        point, s.multiply(inverse).mod(n),
+    ).normalize()
+    if (key.isInfinity || !key.isValid) return null
+    return Point(key.affineXCoord.toBigInteger(), key.affineYCoord.toBigInteger())
 }
 
 private fun toKeccak(bytes: ByteArray): ByteArray {

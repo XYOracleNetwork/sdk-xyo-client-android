@@ -20,10 +20,11 @@ import network.xyo.client.payload.PayloadValidator
  * - Array length consistency
  * - Signature validity (when dataHash is provided)
  */
-class BoundWitnessValidator(
+class BoundWitnessValidator @JvmOverloads constructor(
     private val fields: BoundWitnessFieldsModel,
     private val meta: BoundWitnessMeta,
     private val dataHash: ByteArray? = null,
+    private val resolvePublicKey: (String) -> ByteArray? = { null },
 ) {
 
     /**
@@ -51,7 +52,7 @@ class BoundWitnessValidator(
      */
     fun addressesUniqueness(): List<Error> {
         val errors = mutableListOf<Error>()
-        val addresses = fields.addresses
+        val addresses = fields.addresses.map(::canonicalAddress)
         if (addresses.size != addresses.toSet().size) {
             errors.add(Error("addresses must be unique"))
         }
@@ -123,10 +124,10 @@ class BoundWitnessValidator(
 
     /**
      * Validate all signatures against addresses using the data hash.
-     * Skipped if no data hash was provided.
+     * A missing signing digest fails verification.
      */
     fun signatures(): List<Error> {
-        val hash = dataHash ?: return emptyList()
+        val hash = dataHash ?: return listOf(Error("missing signing digest"))
         val errors = mutableListOf<Error>()
 
         meta.__signatures.forEachIndexed { index, signatureHex ->
@@ -136,7 +137,7 @@ class BoundWitnessValidator(
                 return@forEachIndexed
             }
 
-            val signatureErrors = validateSignature(hash, expectedAddress, signatureHex)
+            val signatureErrors = validateSignature(hash, expectedAddress, signatureHex, resolvePublicKey)
             errors.addAll(signatureErrors)
         }
         return errors
@@ -156,20 +157,34 @@ class BoundWitnessValidator(
     }
 
     companion object {
+        private fun canonicalAddress(address: String): String {
+            val hex = address.lowercase().removePrefix("0x")
+            return if (network.xyo.client.account.address.XyoAddress.isLegacyAddress(hex)) hex else address
+        }
+
         private const val BOUND_WITNESS_SCHEMA = "network.xyo.boundwitness"
 
         /**
          * Validate a single signature against an expected address.
          */
-        fun validateSignature(hash: ByteArray, expectedAddressHex: String, signatureHex: String): List<Error> {
+        @JvmOverloads
+        fun validateSignature(hash: ByteArray, expectedAddressHex: String, signatureHex: String,
+                              resolvePublicKey: (String) -> ByteArray? = { null }): List<Error> {
             val errors = mutableListOf<Error>()
             try {
+                if (network.xyo.client.account.address.XyoAddress.isQuantAddress(expectedAddressHex)) {
+                    val key = resolvePublicKey(expectedAddressHex) ?: return listOf(Error("Missing ML-DSA public key"))
+                    val valid = network.xyo.client.account.QuantAccount.verifyWitness(
+                        expectedAddressHex, key, hash, hexStringToByteArray(signatureHex)
+                    )
+                    return if (valid) emptyList() else listOf(Error("Invalid ML-DSA signature or signer key"))
+                }
                 val signature = hexStringToByteArray(signatureHex)
                 if (signature.size != 64) {
                     errors.add(Error("signature must be 64 bytes"))
                     return errors
                 }
-                val normalizedExpected = expectedAddressHex.removePrefix("0x").lowercase()
+                val normalizedExpected = canonicalAddress(expectedAddressHex)
                 var matched = false
                 for (v in 0..1) {
                     val recoveredPublicKey = recoverPublicKey(hash, signature, v) ?: continue
