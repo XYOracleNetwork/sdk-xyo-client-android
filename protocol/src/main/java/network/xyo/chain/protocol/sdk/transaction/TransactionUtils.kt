@@ -41,7 +41,7 @@ suspend fun confirmSubmittedTransaction(
 ): SignedHydratedTransactionWithHashMeta? {
     repeat(maxAttempts) {
         val result = transactionViewer.byHash(transactionHash)
-        if (result != null) return result
+        if (result != null && result.matchesHash(transactionHash)) return result
         delay(pollIntervalMs)
     }
     return null

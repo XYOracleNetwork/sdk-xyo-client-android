@@ -4,6 +4,7 @@ import network.xyo.chain.protocol.rpc.types.RpcMethodNames
 import network.xyo.chain.protocol.transaction.SignedHydratedTransactionWithHashMeta
 import network.xyo.chain.protocol.transaction.SignedTransactionBoundWitness
 import network.xyo.client.payload.Payload
+import network.xyo.client.lib.JsonSerializable
 
 val TransactionViewerRpcSchemas: RpcSchemaMap = rpcSchemaMap {
     method<SignedHydratedTransactionWithHashMeta?>(RpcMethodNames.TX_VIEWER_BY_HASH) { raw ->
@@ -36,5 +37,9 @@ private fun parseTransactionByHash(raw: Any): SignedHydratedTransactionWithHashM
         rpcMoshi.adapter(Payload::class.java).fromJsonValue(payloadMap)
             ?: Payload(payloadMap["schema"] as? String ?: "unknown")
     }
-    return SignedHydratedTransactionWithHashMeta(boundWitness, payloads, hash)
+    val wire = rpcMoshi.adapter(Any::class.java).serializeNulls().toJson(bwMap)
+    val canonical = JsonSerializable.sortJson(wire, JsonSerializable.Companion.MetaExclusion.STORAGE_META)
+    return SignedHydratedTransactionWithHashMeta(boundWitness, payloads, hash).apply {
+        bindWireIdentity(canonical)
+    }
 }

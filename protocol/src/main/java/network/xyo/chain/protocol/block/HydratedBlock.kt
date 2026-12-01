@@ -19,26 +19,37 @@ data class SignedHydratedBlockWithHashMeta(
     val hash: String,
 )
 
-/** The signed `network.xyo.time` payload a hydrated block carries, when it has one. */
-fun timePayloadOf(payloads: List<Payload>): TimePayload? {
-    return payloads.filterIsInstance<TimePayload>().firstOrNull()
+/** An attachment list alone cannot establish which clock the block signed. */
+@Deprecated("Use the overload with the signed payload hashes and schemas")
+@Suppress("UNUSED_PARAMETER")
+fun timePayloadOf(payloads: List<Payload>): TimePayload? = null
+
+fun timePayloadOf(hashes: List<String>, schemas: List<String>, payloads: List<Payload>): TimePayload? {
+    if (hashes.size != schemas.size) return null
+    val index = schemas.indices.singleOrNull { schemas[it] == TimePayload.SCHEMA } ?: return null
+    return payloads.filterIsInstance<TimePayload>().firstOrNull {
+        network.xyo.client.payload.PayloadHasher.hashHex(it) == hashes[index]
+    }
 }
 
-/**
- * The epoch (ms) a block claims, read from its signed time payload.
- *
- * Blocks that predate the time payload carry only the unsigned `$epoch` client meta, which is
- * used as a fallback so reads over chain history keep working; anything that gates on the answer
- * should insist on the signed payload rather than accept the fallback.
- */
-fun epochOfBlock(boundWitnessEpoch: Long?, payloads: List<Payload>): Long? {
-    return timePayloadOf(payloads)?.epoch ?: boundWitnessEpoch
+/** Legacy accessor exposes the unsigned epoch only. */
+@Deprecated("Pass the hydrated block to verify its time commitment")
+@Suppress("UNUSED_PARAMETER")
+fun epochOfBlock(boundWitnessEpoch: Long?, payloads: List<Payload>): Long? = boundWitnessEpoch
+
+private fun blockEpoch(epoch: Long?, hashes: List<String>, schemas: List<String>, payloads: List<Payload>): Long? {
+    if (hashes.size != schemas.size) return null
+    return if (TimePayload.SCHEMA in schemas) timePayloadOf(hashes, schemas, payloads)?.epoch else epoch
 }
 
-fun epochOfBlock(block: HydratedBlock): Long? = epochOfBlock(block.boundWitness.epoch, block.payloads)
+fun epochOfBlock(block: HydratedBlock): Long? = with(block.boundWitness) {
+    blockEpoch(epoch, payload_hashes, payload_schemas, block.payloads)
+}
 
-fun epochOfBlock(block: SignedHydratedBlock): Long? = epochOfBlock(block.boundWitness.epoch, block.payloads)
+fun epochOfBlock(block: SignedHydratedBlock): Long? = with(block.boundWitness) {
+    blockEpoch(epoch, payload_hashes, payload_schemas, block.payloads)
+}
 
-fun epochOfBlock(block: SignedHydratedBlockWithHashMeta): Long? =
-    epochOfBlock(block.boundWitness.epoch, block.payloads)
-
+fun epochOfBlock(block: SignedHydratedBlockWithHashMeta): Long? = with(block.boundWitness) {
+    blockEpoch(epoch, payload_hashes, payload_schemas, block.payloads)
+}

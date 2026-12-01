@@ -15,6 +15,9 @@ class JsonRpcTransactionViewer(
     private val schemas = TransactionViewerRpcSchemas
 
     override suspend fun byHash(transactionHash: String): SignedHydratedTransactionWithHashMeta? {
-        return transport.sendRequest(RpcMethodNames.TX_VIEWER_BY_HASH, listOf(transactionHash), schemas)
+        val result: SignedHydratedTransactionWithHashMeta? =
+            transport.sendRequest(RpcMethodNames.TX_VIEWER_BY_HASH, listOf(transactionHash), schemas)
+        require(result == null || result.matchesHash(transactionHash)) { "Unexpected transaction in hash lookup" }
+        return result
     }
 }

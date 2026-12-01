@@ -76,24 +76,22 @@ private fun parseBlockNumber(raw: Any?): XL1BlockNumber {
 
 private fun parseAttoXL1(raw: Any?): AttoXL1 {
     val value = when (raw) {
-        null -> BigInteger.ZERO
-        is String -> parseBigIntegerString(raw)
-        is Number -> BigInteger.valueOf(raw.toLong())
+        is String -> {
+            val digits = raw.removePrefix("0x").removePrefix("0X")
+            require(digits.isNotEmpty() && digits.all { it in "0123456789abcdefABCDEF" }) { "Invalid hexadecimal balance" }
+            BigInteger(digits, 16)
+        }
         is BigInteger -> raw
-        is Map<*, *> -> parseAttoXL1(raw["value"]).value
-        else -> parseBigIntegerString(raw.toString())
+        is Byte, is Short, is Int, is Long -> BigInteger.valueOf((raw as Number).toLong())
+        is Number -> {
+            val n = raw.toDouble()
+            require(n.isFinite() && n == Math.rint(n) && kotlin.math.abs(n) <= 9_007_199_254_740_991.0) {
+                "Expected an exact integral balance"
+            }
+            BigInteger.valueOf(n.toLong())
+        }
+        is Map<*, *> -> return parseAttoXL1(raw["value"])
+        else -> throw IllegalArgumentException("Missing or invalid account balance")
     }
     return AttoXL1(value)
-}
-
-private fun parseBigIntegerString(raw: String): BigInteger {
-    val trimmed = raw.trim()
-    if (trimmed.isEmpty()) return BigInteger.ZERO
-
-    val normalized = trimmed.removePrefix("0x").removePrefix("0X")
-    if (normalized.isEmpty()) return BigInteger.ZERO
-
-    return normalized.toBigIntegerOrNull(10)
-        ?: normalized.toBigIntegerOrNull(16)
-        ?: throw NumberFormatException("Unable to parse balance value: $raw")
 }
