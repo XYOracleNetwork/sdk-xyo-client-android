@@ -1,57 +1,32 @@
 package network.xyo.client.android.settings
 
 import android.content.Context
-import network.xyo.client.account.Account
+import network.xyo.client.account.model.Account
 import network.xyo.client.android.datastore.accounts.AccountPrefsRepository
-import network.xyo.client.android.datastore.previous_hash_store.PreviousHashStorePrefsRepository
-import network.xyo.client.settings.SettingsInterface
 import network.xyo.client.settings.DefaultXyoSdkSettings
+import network.xyo.client.settings.SettingsInterface
 
-class XyoSdk private constructor(val settings: SettingsInterface) {
-    private var _account: network.xyo.client.account.model.Account? = null
+class XyoSdk private constructor(context: Context, val settings: SettingsInterface) {
+    private val accounts = AccountPrefsRepository(context.applicationContext, settings)
 
-    suspend fun getAccount(context: Context): network.xyo.client.account.model.Account {
-        if (INSTANCE != null) {
-            val validInstance = INSTANCE!!
-            if (validInstance._account != null) {
-                return validInstance._account!!
-            } else {
-                val repository = AccountPrefsRepository.getInstance(context.applicationContext)
-                validInstance._account = repository.getAccount()
-                return _account!!
-            }
-        } else {
-            throw Exception("Tried to access instance but it was null.  Did you forget to initialize XyoSdk first?")
-        }
-    }
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun getAccount(context: Context): Account = accounts.getAccount()
 
     companion object {
-        @Volatile
-        private var INSTANCE: XyoSdk? = null
+        @Volatile private var instance: XyoSdk? = null
 
-        fun getInstance(context: Context, settings: SettingsInterface = DefaultXyoSdkSettings()): XyoSdk {
-            // Initialize the global AccountPrefs DataStore
-            AccountPrefsRepository.getInstance(context.applicationContext, settings)
-            // Initialize the global Account object with the previous hash store DataStore
-            Account.previousHashStore = PreviousHashStorePrefsRepository.getInstance(context.applicationContext)
-
-            val newInstance = INSTANCE ?: synchronized(this) {
-                INSTANCE ?: XyoSdk(settings).also { INSTANCE = it }
-            }
-            return newInstance
+        @Synchronized
+        fun getInstance(context: Context, settings: SettingsInterface? = null): XyoSdk {
+            val current = instance
+            return if (current != null && (settings == null || current.settings === settings)) current
+            else refresh(context, settings ?: DefaultXyoSdkSettings())
         }
 
-        fun refresh(context: Context, settings: SettingsInterface = DefaultXyoSdkSettings()): XyoSdk {
-            synchronized(this) {
-                // Initialize the singleton with the users accountPreferences
-                AccountPrefsRepository.getInstance(context, settings)
-                INSTANCE = XyoSdk(settings)
-            }
-            return INSTANCE!!
-        }
+        @Synchronized
+        fun refresh(context: Context, settings: SettingsInterface = DefaultXyoSdkSettings()): XyoSdk =
+            XyoSdk(context, settings).also { instance = it }
 
-        fun resetInstance() {
-            INSTANCE = null
-        }
+        @Synchronized
+        fun resetInstance() { instance = null }
     }
 }

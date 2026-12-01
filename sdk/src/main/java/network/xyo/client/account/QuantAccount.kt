@@ -16,7 +16,7 @@ open class QuantAccount private constructor (
     private val _seed: ByteArray,
     private val _privateKeyParams: MLDSAPrivateKeyParameters,
     private val _publicKeyParams: MLDSAPublicKeyParameters,
-    private var _previousHash: ByteArray? = null
+    _previousHash: ByteArray? = null
 ): Account {
 
     private constructor(seed: ByteArray, keyPair: Pair<MLDSAPrivateKeyParameters, MLDSAPublicKeyParameters>, previousHash: ByteArray?) : this(
@@ -34,6 +34,9 @@ open class QuantAccount private constructor (
 
     private val _address = addressFromPublicKey(_publicKeyParams.encoded)
 
+    final override val signingHistory = SignerHistory(addressString, _previousHash) { previousHashStore }
+    internal fun bindHistory(store: PreviousHashStore, head: ByteArray?) = signingHistory.bind(store, head)
+
     final override val address: ByteArray
         get() = _address
     
@@ -41,7 +44,7 @@ open class QuantAccount private constructor (
         get() = network.xyo.client.account.address.XyoAddress.encodeQuantAddress("qm65", _address)
     
     final override val previousHash: ByteArray?
-        get() = _previousHash
+        get() = signingHistory.head?.copyOf()
         
     final override val privateKey: ByteArray
         get() = _seed.copyOf() // The TS implementation maps privateKey to the 32-byte seed
@@ -52,14 +55,11 @@ open class QuantAccount private constructor (
     final override val publicKeyUncompressed: ByteArray
         get() = _publicKeyParams.encoded
 
-    override suspend fun sign(hash: ByteArray): ByteArray {
+    override suspend fun sign(hash: ByteArray): ByteArray = signAndAdvance(this, hash) { digest ->
         val signer = MLDSASigner()
         signer.init(true, ParametersWithRandom(_privateKeyParams, SecureRandom()))
-        signer.update(hash, 0, hash.size)
-        val signature = signer.generateSignature()
-        _previousHash = hash
-        previousHashStore?.setItem(address, hash)
-        return signature
+        signer.update(digest, 0, digest.size)
+        signer.generateSignature()
     }
 
     override fun verify(msg: ByteArray, signature: ByteArray): Boolean {

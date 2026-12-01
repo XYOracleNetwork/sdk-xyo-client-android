@@ -16,7 +16,7 @@ import tech.figure.hdwallet.signer.BCECSigner
 import java.math.BigInteger
 import java.security.SecureRandom
 
-open class Account private constructor (private val _privateKey: PrivateKey, private var _previousHash: ByteArray? = null):
+open class Account private constructor (private val _privateKey: PrivateKey, _previousHash: ByteArray? = null):
     Account {
 
     constructor(privateKey: ByteArray, previousHash: ByteArray? = null) : this(PrivateKey.fromBytes(privateKey, secp256k1Curve), previousHash)
@@ -24,10 +24,13 @@ open class Account private constructor (private val _privateKey: PrivateKey, pri
 
     private val _address = addressFromUncompressedPublicKey(publicKeyUncompressed)
 
+    final override val signingHistory = SignerHistory(addressString, _previousHash) { previousHashStore }
+    internal fun bindHistory(store: PreviousHashStore, head: ByteArray?) = signingHistory.bind(store, head)
+
     final override val address: ByteArray
         get() = _address
     final override val previousHash: ByteArray?
-        get() = _previousHash
+        get() = signingHistory.head?.copyOf()
     final override val privateKey: ByteArray
         get() = _privateKey.key.toBytesPadded(32)
     final override val publicKey: ByteArray
@@ -35,11 +38,9 @@ open class Account private constructor (private val _privateKey: PrivateKey, pri
     final override val publicKeyUncompressed: ByteArray
         get() = _privateKey.toPublicKey().key.toBytesPadded(64)
 
-    override suspend fun sign(hash: ByteArray): ByteArray {
-        val result = BCECSigner().sign(_privateKey, hash)
-        _previousHash = hash
-        previousHashStore?.setItem(address, hash)
-        return result.encodeAsBTC().toByteArray()
+    override suspend fun sign(hash: ByteArray): ByteArray = signAndAdvance(this, hash) { digest ->
+        val result = BCECSigner().sign(_privateKey, digest)
+        result.encodeAsBTC().toByteArray()
     }
 
     override fun verify(msg: ByteArray, signature: ByteArray): Boolean {
@@ -94,4 +95,3 @@ open class Account private constructor (private val _privateKey: PrivateKey, pri
         }
     }
 }
-
