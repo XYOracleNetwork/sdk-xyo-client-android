@@ -21,6 +21,8 @@ class NodeClient @JvmOverloads constructor(
     private val accountToUse: network.xyo.client.account.model.Account?,
     private val maxResponseBytes: Long = DEFAULT_JSON_RESPONSE_BYTES,
 ) {
+    init { require(maxResponseBytes in 1..Int.MAX_VALUE.toLong()) }
+
     private val _internalAccount = Account.random()
     private val okHttp = OkHttpClient()
 

@@ -2,6 +2,7 @@ package network.xyo.client.android.datastore.accounts
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import kotlinx.coroutines.flow.first
 import network.xyo.client.account.Account
 import network.xyo.client.account.QuantAccount
 import network.xyo.client.account.model.Account as Signer
@@ -34,7 +35,11 @@ class AccountPrefsRepository(context: Context, private val settings: SettingsInt
         if (!record.legacyImport) return record
         val original = envelope.open(record)
         val privateBytes = original.privateKey
-        val quantum = QuantAccount(privateBytes)
+        val quantum = try {
+            QuantAccount(privateBytes)
+        } finally {
+            privateBytes.fill(0)
+        }
         val expected = (settings as? LegacyAccountMigration)?.expectedLegacySignerAddress
         val chosen = if (expected != null) {
             listOf(original, quantum).singleOrNull { it.addressString == expected }
@@ -43,17 +48,27 @@ class AccountPrefsRepository(context: Context, private val settings: SettingsInt
             val classicalHead = history.getItem(original.address)
             val quantumHead = history.getItem(quantum.address)
             check(classicalHead == null || quantumHead == null) { "Select the expected legacy signer address" }
-            // Older releases reopened untagged keys as classical. Retain a recoverable
-            // envelope when no history identifies the original import algorithm.
-            if (quantumHead == null) return record
-            if (quantumHead != null) quantum else original
+            when {
+                quantumHead != null -> quantum
+                classicalHead != null -> original
+                else -> {
+                    // Older releases reopened untagged keys as classical. Retain a recoverable
+                    // envelope when no history identifies the original import algorithm.
+                    return record
+                }
+            }
         }
         return envelope.seal(chosen)
     }
 
     suspend fun getAccount(): Signer {
-        val record = store.updateData {
-            if (it == Record.getDefaultInstance()) envelope.seal(Account.random()) else resolveLegacy(it)
+        val current = store.data.first()
+        val record = if (current != Record.getDefaultInstance() && !current.legacyImport) {
+            current
+        } else {
+            store.updateData {
+                if (it == Record.getDefaultInstance()) envelope.seal(Account.random()) else resolveLegacy(it)
+            }
         }
         return restore(record)
     }

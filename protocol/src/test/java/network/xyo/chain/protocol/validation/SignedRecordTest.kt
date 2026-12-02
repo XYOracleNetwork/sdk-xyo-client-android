@@ -30,10 +30,10 @@ class SignedRecordTest {
         val fees = TransactionFeesBigInt(BigInteger.ONE, BigInteger.ONE, BigInteger.ONE, BigInteger.ZERO)
         val tx = TransactionBuilder().chain("test").range(1, 4).fees(fees).signer(account).build().boundWitness
         assertTrue(validateTransaction(tx, emptyList()) { account.publicKey }.isEmpty())
-        assertTrue(validateTransaction(tx, emptyList()).isNotEmpty())
-        assertTrue(validateTransaction(tx.copy(exp = 5), emptyList()) { account.publicKey }.isNotEmpty())
+        assertEquals(listOf("MISSING_PUBLIC_KEY"), validateTransaction(tx, emptyList()).map { it.code })
+        assertEquals(listOf("INVALID_SIGNATURE"), validateTransaction(tx.copy(exp = 5), emptyList()) { account.publicKey }.map { it.code })
         val other = network.xyo.client.account.QuantAccount.random()
-        assertTrue(validateTransaction(tx, emptyList()) { other.publicKey }.isNotEmpty())
+        assertEquals(listOf("INVALID_SIGNATURE"), validateTransaction(tx, emptyList()) { other.publicKey }.map { it.code })
     }
 
     @Test

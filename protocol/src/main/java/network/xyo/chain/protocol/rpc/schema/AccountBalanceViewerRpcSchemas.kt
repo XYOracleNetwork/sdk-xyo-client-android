@@ -74,7 +74,7 @@ private fun parseBlockNumber(raw: Any?): XL1BlockNumber {
     return XL1BlockNumber(value)
 }
 
-private fun parseAttoXL1(raw: Any?): AttoXL1 {
+internal fun parseAttoXL1(raw: Any?): AttoXL1 {
     val value = when (raw) {
         is String -> {
             val digits = if (raw.startsWith("0x", ignoreCase = true)) raw.substring(2) else raw

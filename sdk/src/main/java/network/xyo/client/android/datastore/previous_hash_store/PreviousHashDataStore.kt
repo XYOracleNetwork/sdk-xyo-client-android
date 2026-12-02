@@ -11,7 +11,12 @@ private val stores = mutableMapOf<File, DataStore<PreviousHashPrefsDataStore>>()
 
 internal fun Context.historyFile(name: String?, path: String?): File {
     val defaults = defaultXyoSdkSettings.previousHashStorePreferences
-    return File(File(filesDir, path ?: defaults.storagePath.orEmpty()), name ?: defaults.fileName!!).canonicalFile
+    val directory = File(filesDir, path ?: defaults.storagePath.orEmpty())
+    return File(directory, name ?: defaults.fileName!!).canonicalFile.also {
+        require(it.path.startsWith(filesDir.canonicalPath + File.separator)) {
+            "Invalid previous hash storage path"
+        }
+    }
 }
 
 fun Context.xyoPreviousHashDataStore(name: String?, path: String?): DataStore<PreviousHashPrefsDataStore> =
