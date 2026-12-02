@@ -13,19 +13,7 @@ import java.math.BigInteger
 @Suppress("UNCHECKED_CAST")
 internal fun parseRewardsMap(raw: Any?): Map<String, BigInteger> {
     val map = raw as? Map<String, Any?> ?: return emptyMap()
-    return map.mapValues { (_, v) -> parseAttoXL1(v) }
-}
-
-private fun parseAttoXL1(value: Any?): BigInteger {
-    return when (value) {
-        null -> BigInteger.ZERO
-        is String -> {
-            val trimmed = value.removePrefix("0x").removePrefix("0X")
-            if (trimmed.isEmpty()) BigInteger.ZERO else BigInteger(trimmed, 16)
-        }
-        is Number -> BigInteger.valueOf(value.toLong())
-        else -> BigInteger(value.toString())
-    }
+    return map.mapValues { (_, v) -> parseAttoXL1(v).value }
 }
 
 private fun rewardsSchemas(

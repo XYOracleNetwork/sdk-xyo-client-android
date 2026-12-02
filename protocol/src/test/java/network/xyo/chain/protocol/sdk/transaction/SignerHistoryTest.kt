@@ -66,4 +66,58 @@ class SignerHistoryTest {
             Account.previousHashStore = original
         }
     }
+
+    @Test
+    fun manualAccountWrapperWithoutDelegatedSigningHistoryStillAdvances() = runBlocking {
+        val inner = Account.random()
+        val manualWrapper = object : Signer {
+            override val address get() = inner.address
+            override val previousHash get() = inner.previousHash
+            override val privateKey get() = inner.privateKey
+            override val publicKey get() = inner.publicKey
+            override val publicKeyUncompressed get() = inner.publicKeyUncompressed
+            override suspend fun sign(hash: ByteArray) = inner.sign(hash)
+            override fun verify(msg: ByteArray, signature: ByteArray) = inner.verify(msg, signature)
+        }
+        val first = BoundWitnessBuilder().signer(manualWrapper).build().first
+        assertNull(first.previous_hashes.single())
+        assertArrayEquals(first.dataHash(), inner.previousHash)
+
+        val second = BoundWitnessBuilder().signer(manualWrapper).build().first
+        assertEquals(first.dataHash().toHexString(), second.previous_hashes.single())
+        assertArrayEquals(second.dataHash(), inner.previousHash)
+    }
+
+    @Test
+    fun retryingAtomicStoreClearsStalePendingUpdates() = runBlocking {
+        val original = Account.previousHashStore
+        var attempts = 0
+        val backing = mutableMapOf<String, String>()
+        Account.previousHashStore = object : network.xyo.client.account.model.AtomicPreviousHashStore {
+            override suspend fun getItem(address: ByteArray) = backing[address.toHexString()]?.hexToByteArray()
+            override suspend fun removeItem(address: ByteArray) { backing.remove(address.toHexString()) }
+            override suspend fun setItem(address: ByteArray, previousHash: ByteArray) {
+                backing[address.toHexString()] = previousHash.toHexString()
+            }
+            override suspend fun <T> updateHeads(sign: suspend (Map<String, String>) -> Pair<T, Map<String, String>>): T {
+                attempts++
+                if (attempts == 1) {
+                    // Simulate optimistic conflict: first attempt runs, then we retry with updated snapshot.
+                    sign(backing.toMap())
+                }
+                val (value, updates) = sign(backing.toMap())
+                backing.putAll(updates)
+                return value
+            }
+        }
+        try {
+            val account = Account.random()
+            val bw = BoundWitnessBuilder().signer(account).build().first
+            assertEquals(1, attempts)
+            assertEquals(bw.dataHash().toHexString(), backing[account.address.toHexString()])
+            assertArrayEquals(bw.dataHash(), account.previousHash)
+        } finally {
+            Account.previousHashStore = original
+        }
+    }
 }

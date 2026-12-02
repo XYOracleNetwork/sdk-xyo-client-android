@@ -27,9 +27,30 @@ class ConfirmationIdentityTest {
             ).byHash(expected)
         val envelope = wire + ("_hash" to expected)
         assertTrue(lookup(envelope, attachment)!!.matchesHash(expected))
-        assertTrue(runCatching { lookup(wire, attachment) }.isFailure)
+        val withoutHash = lookup(wire, attachment)!!
+        assertEquals(expected, withoutHash.hash)
+        assertTrue(withoutHash.matchesHash(expected))
+        val spoofedHash = lookup(wire + ("_hash" to "00".repeat(32)), attachment)!!
+        assertEquals(expected, spoofedHash.hash)
+        assertTrue(spoofedHash.matchesHash(expected))
         assertTrue(runCatching { lookup(envelope + ("extension" to false), attachment) }.isFailure)
         assertTrue(runCatching { lookup(envelope, attachment + ("amount" to "11")) }.isFailure)
+    }
+
+    @Test
+    fun blockAndRewardsSchemasRecalculateHashesAndValidateHex() {
+        val blockWire = mapOf("block" to 7L, "chain" to "chain", "previous" to null, "_hash" to "forged")
+        val expected = network.xyo.chain.protocol.rpc.schema.computeWireHash(blockWire)
+        val parsed = network.xyo.chain.protocol.rpc.schema.parseSignedHydratedBlock(listOf(blockWire, emptyList<Any>()))
+        assertEquals(expected, parsed.hash)
+        assertEquals(expected, network.xyo.chain.protocol.rpc.schema.parseSignedHydratedBlock(listOf(blockWire - "_hash", emptyList<Any>())).hash)
+
+        assertEquals(mapOf("0" to java.math.BigInteger.valueOf(16)), network.xyo.chain.protocol.rpc.schema.parseRewardsMap(mapOf("0" to "0x10")))
+        for (invalid in listOf("-1", "0x0X10", "0x", null, "f".repeat(64))) {
+            org.junit.jupiter.api.assertThrows<IllegalArgumentException> {
+                network.xyo.chain.protocol.rpc.schema.parseRewardsMap(mapOf("0" to invalid))
+            }
+        }
     }
 
     @Test

@@ -30,11 +30,11 @@ fun Context.xyoAccountDataStore(name: String?, path: String?): DataStore<Record>
     return synchronized(stores) {
         stores.getOrPut(file) {
             val envelope = AccountKeyEnvelope(file.path)
-            val legacy = legacyAccountStore(legacyFile)
             val migration = object : DataMigration<Record> {
+                private val legacy by lazy { legacyAccountStore(legacyFile) }
                 private var migratedKey: String? = null
                 override suspend fun shouldMigrate(currentData: Record) =
-                    legacyFile.exists() && legacy.data.first().accountKey.isNotEmpty()
+                    legacyFile.exists() && legacyFile.length() > 0L && legacy.data.first().accountKey.isNotEmpty()
 
                 override suspend fun migrate(currentData: Record): Record {
                     val old = legacy.data.first().accountKey

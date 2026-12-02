@@ -10,12 +10,16 @@ import network.xyo.client.payload.Payload
 
 internal typealias LocationSource = suspend (Context) -> Pair<LocationPayload, LocationPayloadRaw>?
 
-private val deviceLocation: LocationSource = { context ->
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) XyoLocationPayloads.detect(context) else null
+private fun deviceLocation(maxAgeMillis: Long? = null): LocationSource {
+    require(maxAgeMillis == null || maxAgeMillis >= 0)
+    return { context ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) XyoLocationPayloads.detect(context, maxAgeMillis) else null
+    }
 }
 
 class DeferredLocationObserver internal constructor(private val source: LocationSource) : DeferredObserver<Payload>() {
-    constructor() : this(deviceLocation)
+    @JvmOverloads
+    constructor(maxAgeMillis: Long? = null) : this(deviceLocation(maxAgeMillis))
 
     override suspend fun deferredDetect(context: Context): List<Payload>? = try {
         source(context)?.let { listOf(it.first, it.second) }
@@ -30,6 +34,9 @@ class XyoLocationWitness internal constructor(
     address: network.xyo.client.account.model.Account,
     source: LocationSource
 ) : XyoWitness<Payload>(DeferredLocationObserver(source), address) {
-    constructor(address: network.xyo.client.account.model.Account = Account.random()) : this(address, deviceLocation)
-    constructor() : this(Account.random(), deviceLocation)
+    @JvmOverloads
+    constructor(
+        address: network.xyo.client.account.model.Account = Account.random(),
+        maxAgeMillis: Long? = null,
+    ) : this(address, deviceLocation(maxAgeMillis))
 }

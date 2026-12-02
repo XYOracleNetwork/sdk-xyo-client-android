@@ -51,6 +51,9 @@ class SecureAccountTest {
             assertFalse(stored.hasAccountKey())
             assertEquals(1, stored.version)
             assertFalse(stored.ciphertext.isEmpty)
+            // After signing with the classical key, the next read finalizes legacy_import = false.
+            assertEquals(source.addressString, AccountPrefsRepository(context, profile).getAccount().addressString)
+            assertFalse(context.xyoAccountDataStore(name, profile.directory).data.first().legacyImport)
             val other = TestProfile()
             context.xyoAccountDataStore(name, other.directory).updateData { stored }
             val attempt = runCatching { AccountPrefsRepository(context, other).getAccount() }
