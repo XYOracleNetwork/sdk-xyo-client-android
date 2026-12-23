@@ -8,13 +8,53 @@ import network.xyo.chain.protocol.transaction.SignedTransactionBoundWitness
 import network.xyo.client.lib.JsonSerializable
 import network.xyo.client.payload.Payload
 
-internal fun canonicalWireJson(value: Map<String, Any?>): String {
+internal fun canonicalWireJson(
+    value: Map<String, Any?>,
+    exclusion: JsonSerializable.Companion.MetaExclusion = JsonSerializable.Companion.MetaExclusion.STORAGE_META,
+): String {
     val wire = rpcMoshi.adapter(Any::class.java).serializeNulls().toJson(value)
-    return JsonSerializable.sortJson(wire, JsonSerializable.Companion.MetaExclusion.STORAGE_META)
+    return JsonSerializable.sortJson(wire, exclusion)
 }
 
 internal fun computeWireHash(value: Map<String, Any?>): String {
     return JsonSerializable.bytesToHex(JsonSerializable.sha256(canonicalWireJson(value)))
+}
+
+internal fun computeWireDataHash(value: Map<String, Any?>): String {
+    return JsonSerializable.bytesToHex(
+        JsonSerializable.sha256(canonicalWireJson(value, JsonSerializable.Companion.MetaExclusion.ALL_META)),
+    )
+}
+
+internal fun normalizeContentHash(hash: String): String =
+    hash.removePrefix("0x").removePrefix("0X").lowercase()
+
+/**
+ * Keep only payloads whose locally computed `hash()` or `dataHash()` is in the requested set.
+ * Callers treat these APIs as content-addressed; the RPC body is not trusted.
+ */
+internal fun filterPayloadsByRequestedHashes(
+    payloads: List<Map<String, Any?>>,
+    hashes: Collection<String>,
+): List<Map<String, Any?>> {
+    val requested = hashes.map(::normalizeContentHash).filter { it.isNotEmpty() }.toSet()
+    if (requested.isEmpty()) return emptyList()
+    return payloads.filter { payload ->
+        normalizeContentHash(computeWireHash(payload)) in requested ||
+            normalizeContentHash(computeWireDataHash(payload)) in requested
+    }
+}
+
+internal fun parseLoosePayloads(raw: Any?): List<Map<String, Any?>> {
+    val list = raw as? List<*> ?: return emptyList()
+    @Suppress("UNCHECKED_CAST")
+    return list.mapNotNull { item -> item as? Map<String, Any?> }
+}
+
+internal fun requireMatchingLookupHash(expected: String, actual: String, label: String = "block") {
+    require(normalizeContentHash(expected) == normalizeContentHash(actual)) {
+        "Unexpected $label in hash lookup"
+    }
 }
 
 /**

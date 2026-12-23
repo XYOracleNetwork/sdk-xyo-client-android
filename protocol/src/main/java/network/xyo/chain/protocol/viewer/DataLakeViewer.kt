@@ -15,7 +15,11 @@ import network.xyo.chain.protocol.provider.Provider
 interface DataLakeViewer : Provider {
     override val moniker: String get() = MONIKER
 
-    /** Fetch raw payload field maps by their canonical hashes. */
+    /**
+     * Fetch raw payload field maps by their canonical hashes.
+     * Implementations must drop entries whose locally computed hash or dataHash
+     * is not in [hashes]; the store response is not trusted as content-addressed.
+     */
     suspend fun get(hashes: List<String>): List<Map<String, Any?>>
 
     /**

@@ -3,10 +3,14 @@ package network.xyo.chain.protocol.rpc.viewer
 import network.xyo.chain.protocol.block.SignedHydratedBlockWithHashMeta
 import network.xyo.chain.protocol.block.XL1BlockNumber
 import network.xyo.chain.protocol.rpc.schema.BlockViewerRpcSchemas
+import network.xyo.chain.protocol.rpc.schema.filterPayloadsByRequestedHashes
+import network.xyo.chain.protocol.rpc.schema.parseLoosePayloads
+import network.xyo.chain.protocol.rpc.schema.requireMatchingLookupHash
 import network.xyo.chain.protocol.rpc.transport.RpcTransport
 import network.xyo.chain.protocol.rpc.transport.sendRequest
 import network.xyo.chain.protocol.rpc.types.RpcMethodNames
 import network.xyo.chain.protocol.viewer.BlockViewer
+import network.xyo.client.payload.Payload as PayloadBody
 import network.xyo.client.payload.model.Payload
 
 class JsonRpcBlockViewer(
@@ -17,8 +21,9 @@ class JsonRpcBlockViewer(
     private val schemas = BlockViewerRpcSchemas
 
     override suspend fun blockByHash(hash: String): SignedHydratedBlockWithHashMeta? {
-        val results = blocksByHash(hash, 1)
-        return results.firstOrNull()
+        val result = blocksByHash(hash, 1).firstOrNull() ?: return null
+        requireMatchingLookupHash(hash, result.hash)
+        return result
     }
 
     override suspend fun blockByNumber(block: XL1BlockNumber): SignedHydratedBlockWithHashMeta? {
@@ -28,7 +33,10 @@ class JsonRpcBlockViewer(
 
     override suspend fun blocksByHash(hash: String, limit: Int?): List<SignedHydratedBlockWithHashMeta> {
         val params = if (limit != null) listOf(hash, limit) else listOf(hash)
-        return transport.sendRequest(RpcMethodNames.BLOCK_VIEWER_BLOCKS_BY_HASH, params, schemas)
+        val results: List<SignedHydratedBlockWithHashMeta> =
+            transport.sendRequest(RpcMethodNames.BLOCK_VIEWER_BLOCKS_BY_HASH, params, schemas)
+        if (results.isNotEmpty()) requireMatchingLookupHash(hash, results.first().hash)
+        return results
     }
 
     override suspend fun blocksByNumber(block: XL1BlockNumber, limit: Int?): List<SignedHydratedBlockWithHashMeta> {
@@ -41,6 +49,9 @@ class JsonRpcBlockViewer(
     }
 
     override suspend fun payloadsByHash(hashes: List<String>): List<Payload> {
-        return transport.sendRequest(RpcMethodNames.BLOCK_VIEWER_PAYLOADS_BY_HASH, listOf(hashes), schemas)
+        val raw = transport.sendRawRequest(RpcMethodNames.BLOCK_VIEWER_PAYLOADS_BY_HASH, listOf(hashes))
+        return filterPayloadsByRequestedHashes(parseLoosePayloads(raw), hashes).map { payload ->
+            PayloadBody(payload["schema"] as? String ?: "unknown")
+        }
     }
 }
