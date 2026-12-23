@@ -31,8 +31,22 @@ class TransactionFromValidatorTest {
     @Test
     fun `accepts post-quantum qm65 address`() {
         val quantAddress = "qm651qyyq79says4nyw2qga892hrrdfchsluxleee2j"
-        val tx = stubTx(quantAddress)
+        val tx = stubTx(quantAddress).copy(addresses = listOf(quantAddress))
         assertTrue(validator.validate(tx).isEmpty())
+    }
+
+    @Test
+    fun `accepts 0x-prefixed from that matches a signer`() {
+        val tx = stubTx("0x5e7a847447e7fec41011ae7d32d768f86605ba03")
+        assertTrue(validator.validate(tx).isEmpty())
+    }
+
+    @Test
+    fun `rejects from that is not a signer`() {
+        val tx = stubTx("abcdef1234567890abcdef1234567890abcdef12")
+        val errors = validator.validate(tx)
+        assertEquals(1, errors.size)
+        assertEquals("FROM_NOT_SIGNER", errors.first().code)
     }
 
     @Test

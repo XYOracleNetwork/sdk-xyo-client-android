@@ -6,6 +6,7 @@ import network.xyo.chain.protocol.transaction.HydratedTransaction
 import network.xyo.chain.protocol.transaction.TransactionBoundWitness
 import network.xyo.chain.protocol.transaction.TransactionFeesBigInt
 import network.xyo.chain.protocol.transaction.TransactionFeesHex
+import network.xyo.client.account.address.XyoAddress
 import network.xyo.client.account.model.Account
 import network.xyo.client.lib.JsonSerializable
 import network.xyo.client.payload.Payload
@@ -62,11 +63,15 @@ class TransactionBuilder {
         val from = fromAddress
             ?: signers.firstOrNull()?.addressString
             ?: error("From address or at least one signer must be provided")
+        val signerAddresses = signers.map { signer -> signer.addressString }
+        require(signerAddresses.any { XyoAddress.equal(from, it) }) {
+            "From address must be one of the signer addresses"
+        }
 
         val payloadHashes = payloads.map { payload -> payload.hash().toHexString() }
         val autoScript = payloadHashes.map { payloadHash -> "elevate|$payloadHash" }
         val transactionScript = (scripts + autoScript).distinct().ifEmpty { null }
-        val addresses = signers.map { signer -> signer.addressString }
+        val addresses = signerAddresses
         return network.xyo.client.account.withSigningHistory(signers) { previousHashes ->
             val normalizedFees = txFees.toHex().normalized()
 

@@ -2,6 +2,7 @@ package network.xyo.chain.protocol.sdk.transaction
 
 import kotlinx.coroutines.runBlocking
 import network.xyo.chain.protocol.transaction.TransactionFeesBigInt
+import network.xyo.client.account.Account
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Test
@@ -58,6 +59,24 @@ class TransactionBuilderTest {
                     .build()
             }
         }
+    }
+
+    @Test
+    fun `throws when from is not a signer`() {
+        val attacker = Account.random()
+        val victim = Account.random().addressString
+        val error = assertThrows<IllegalArgumentException> {
+            runBlocking {
+                TransactionBuilder()
+                    .chain("chain")
+                    .from(victim)
+                    .signer(attacker)
+                    .fees(defaultFees)
+                    .range(0L, 100L)
+                    .build()
+            }
+        }
+        assertEquals("From address must be one of the signer addresses", error.message)
     }
 
     @Test

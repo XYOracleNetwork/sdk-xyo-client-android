@@ -66,9 +66,17 @@ class TransactionValidationTest {
 
     @Test
     fun `from validator passes for post-quantum qm65 address`() {
-        val tx = validTransaction().copy(from = "qm651qyyq79says4nyw2qga892hrrdfchsluxleee2j")
+        val quantAddress = "qm651qyyq79says4nyw2qga892hrrdfchsluxleee2j"
+        val tx = validTransaction().copy(from = quantAddress, addresses = listOf(quantAddress))
         val errors = TransactionFromValidator().validate(tx)
         assertTrue(errors.isEmpty())
+    }
+
+    @Test
+    fun `from validator catches from that is not a signer`() {
+        val tx = validTransaction().copy(from = "1234567890abcdef1234567890abcdef12345678")
+        val errors = TransactionFromValidator().validate(tx)
+        assertTrue(errors.any { it.code == "FROM_NOT_SIGNER" })
     }
 
     @Test
