@@ -50,8 +50,19 @@ class XyoAddressTest {
     @Test
     fun testAddressValidation() {
         assertTrue(XyoAddress.isAddress(legacyAddress))
+        assertTrue(XyoAddress.isAddress("0x$legacyAddress"))
+        assertTrue(XyoAddress.isAddress(legacyAddress.uppercase()))
         assertTrue(XyoAddress.isAddress(expectedQuantAddress))
         assertFalse(XyoAddress.isAddress(garbage))
+    }
+
+    @Test
+    fun testCanonicalAndEqual() {
+        assertEquals(legacyAddress, XyoAddress.canonical("0x${legacyAddress.uppercase()}"))
+        assertEquals(expectedQuantAddress, XyoAddress.canonical(expectedQuantAddress))
+        assertNull(XyoAddress.canonical(garbage))
+        assertTrue(XyoAddress.equal("0x$legacyAddress", legacyAddress.uppercase()))
+        assertFalse(XyoAddress.equal(legacyAddress, expectedQuantAddress))
     }
 
     @Test

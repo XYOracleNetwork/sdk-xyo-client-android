@@ -15,7 +15,24 @@ object XyoAddress {
     }
 
     fun isAddress(address: String): Boolean {
-        return isLegacyAddress(address) || isQuantAddress(address)
+        return canonical(address) != null
+    }
+
+    /**
+     * Canonical form used for signer identity checks: lowercase 40-char hex for
+     * legacy addresses (optional `0x` prefix stripped), unmodified Bech32m for
+     * post-quantum addresses. Returns null when [address] is not a valid address.
+     */
+    fun canonical(address: String): String? {
+        if (isQuantAddress(address)) return address
+        val hex = address.lowercase().removePrefix("0x")
+        return if (isLegacyAddress(hex)) hex else null
+    }
+
+    fun equal(a: String, b: String): Boolean {
+        val left = canonical(a) ?: return false
+        val right = canonical(b) ?: return false
+        return left == right
     }
 
     class DecodedQuantAddress(val hrp: String, val bytes: ByteArray)
