@@ -47,7 +47,10 @@ class JsonRpcBlockViewer(
         val params = if (limit != null) listOf(block.value, limit) else listOf(block.value)
         val results: List<SignedHydratedBlockWithHashMeta> =
             transport.sendRequest(RpcMethodNames.BLOCK_VIEWER_BLOCKS_BY_NUMBER, params, schemas)
-        if (results.isNotEmpty()) requireLinkedPredecessorChain(results)
+        if (results.isNotEmpty()) {
+            require(results.first().boundWitness.block == block.value) { "Unexpected block number in lookup" }
+            requireLinkedPredecessorChain(results)
+        }
         return results
     }
 

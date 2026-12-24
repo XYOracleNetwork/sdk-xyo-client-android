@@ -64,7 +64,10 @@ internal fun requireMatchingLookupHash(expected: String, actual: String, label: 
  */
 internal fun requireLinkedPredecessorChain(blocks: List<SignedHydratedBlockWithHashMeta>) {
     for (index in 1 until blocks.size) {
-        val previous = blocks[index - 1].boundWitness.previous
+        val newer = blocks[index - 1].boundWitness
+        val older = blocks[index].boundWitness
+        require(newer.block > 0 && older.block == newer.block - 1) { "Nonconsecutive block numbers in page" }
+        val previous = newer.previous
         require(!previous.isNullOrBlank()) { "Unexpected extra block after a chain tail" }
         requireMatchingLookupHash(previous, blocks[index].hash)
     }
