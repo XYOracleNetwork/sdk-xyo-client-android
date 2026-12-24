@@ -71,4 +71,37 @@ class ContentAddressedLookupTest {
         assertEquals(1, result.size)
         assertEquals("network.xyo.test", result[0].schema)
     }
+
+    @Test
+    fun `blocksByHash accepts a predecessor page linked through previous`() = runBlocking {
+        val genesis = mapOf("block" to 1L, "chain" to "chain", "previous" to null as String?)
+        val genesisHash = digest(genesis)
+        val head = mapOf("block" to 2L, "chain" to "chain", "previous" to genesisHash)
+        val page = blocks(
+            listOf(
+                listOf(head, emptyList<Any>()),
+                listOf(genesis, emptyList<Any>()),
+            ),
+        ).blocksByHash(digest(head), 2)
+        assertEquals(2, page.size)
+        assertEquals(digest(head), page[0].hash)
+        assertEquals(genesisHash, page[1].hash)
+    }
+
+    @Test
+    fun `blocksByHash rejects a page whose later blocks are not the named predecessor`() {
+        val genesis = mapOf("block" to 1L, "chain" to "chain", "previous" to null as String?)
+        val head = mapOf("block" to 2L, "chain" to "chain", "previous" to digest(genesis))
+        val other = mapOf("block" to 99L, "chain" to "chain", "previous" to null as String?)
+        assertThrows<IllegalArgumentException> {
+            runBlocking {
+                blocks(
+                    listOf(
+                        listOf(head, emptyList<Any>()),
+                        listOf(other, emptyList<Any>()),
+                    ),
+                ).blocksByHash(digest(head), 2)
+            }
+        }
+    }
 }
