@@ -58,6 +58,22 @@ internal fun requireMatchingLookupHash(expected: String, actual: String, label: 
 }
 
 /**
+ * `blocksByHash` / `blocksByNumber` walk toward genesis: each later element must be
+ * the predecessor named by the prior block's `previous` field. The lookup origin
+ * is already bound; this extends that content-addressed chain through the page.
+ */
+internal fun requireLinkedPredecessorChain(blocks: List<SignedHydratedBlockWithHashMeta>) {
+    for (index in 1 until blocks.size) {
+        val newer = blocks[index - 1].boundWitness
+        val older = blocks[index].boundWitness
+        require(newer.block > 0 && older.block == newer.block - 1) { "Nonconsecutive block numbers in page" }
+        val previous = newer.previous
+        require(!previous.isNullOrBlank()) { "Unexpected extra block after a chain tail" }
+        requireMatchingLookupHash(previous, blocks[index].hash)
+    }
+}
+
+/**
  * Parse a block from the RPC response format: [boundWitness, payloads].
  * The hash is always calculated locally from the canonical wire witness (ignoring any untrusted `_hash`).
  */
