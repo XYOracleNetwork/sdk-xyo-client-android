@@ -1,6 +1,8 @@
 package network.xyo.chain.protocol.block
 
 import network.xyo.chain.protocol.payload.elevatable.TimePayload
+import network.xyo.chain.protocol.rpc.schema.normalizeContentHash
+import network.xyo.client.lib.JsonSerializable
 import network.xyo.client.payload.model.Payload
 
 data class HydratedBlock(
@@ -17,7 +19,21 @@ data class SignedHydratedBlockWithHashMeta(
     val boundWitness: SignedBlockBoundWitness,
     val payloads: List<Payload>,
     val hash: String,
-)
+) {
+    private fun committed(attachments: List<Pair<String, String>>): Boolean {
+        if (boundWitness.payload_schemas.size != boundWitness.payload_hashes.size) return false
+        val refs = boundWitness.payload_schemas
+            .zip(boundWitness.payload_hashes.map(::normalizeContentHash))
+            .toHashSet()
+        return attachments.all { (schema, digest) -> (schema to normalizeContentHash(digest)) in refs }
+    }
+
+    internal fun bindWireIdentity(canonicalWitness: String, attachments: List<Pair<String, String>>) {
+        val digest = JsonSerializable.bytesToHex(JsonSerializable.sha256(canonicalWitness))
+        require(normalizeContentHash(digest) == normalizeContentHash(hash)) { "RPC block hash does not match its contents" }
+        require(committed(attachments)) { "RPC block contains an uncommitted attachment" }
+    }
+}
 
 /** An attachment list alone cannot establish which clock the block signed. */
 @Deprecated("Use the overload with the signed payload hashes and schemas")
