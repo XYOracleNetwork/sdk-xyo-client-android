@@ -64,6 +64,39 @@ class ContentAddressedLookupTest {
     }
 
     @Test
+    fun `blockByHash rejects payload bodies that are not committed in the witness`() {
+        val extra = mapOf("schema" to "network.xyo.evil", "value" to "pwned")
+        val wire = mapOf(
+            "block" to 7L,
+            "chain" to "chain",
+            "previous" to null as String?,
+            "payload_hashes" to listOf(digest(mapOf("schema" to "network.xyo.test", "value" to "hello"))),
+            "payload_schemas" to listOf("network.xyo.test"),
+        )
+        assertThrows<IllegalArgumentException> {
+            runBlocking {
+                blocks(listOf(listOf(wire, listOf(extra)))).blockByHash(digest(wire))
+            }
+        }
+    }
+
+    @Test
+    fun `blockByHash returns committed payload bodies`() = runBlocking {
+        val payload = mapOf("schema" to "network.xyo.test", "value" to "hello")
+        val wire = mapOf(
+            "block" to 7L,
+            "chain" to "chain",
+            "previous" to null as String?,
+            "payload_hashes" to listOf(digest(payload)),
+            "payload_schemas" to listOf("network.xyo.test"),
+        )
+        val block = blocks(listOf(listOf(wire, listOf(payload)))).blockByHash(digest(wire))
+        assertEquals(digest(wire), block!!.hash)
+        assertEquals(1, block.payloads.size)
+        assertEquals("network.xyo.test", block.payloads[0].schema)
+    }
+
+    @Test
     fun `payloadsByHash drops substituted payloads`() = runBlocking {
         val wanted = mapOf("schema" to "network.xyo.test", "value" to "hello")
         val result = blocks(

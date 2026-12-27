@@ -44,6 +44,10 @@ class ConfirmationIdentityTest {
         val parsed = network.xyo.chain.protocol.rpc.schema.parseSignedHydratedBlock(listOf(blockWire, emptyList<Any>()))
         assertEquals(expected, parsed.hash)
         assertEquals(expected, network.xyo.chain.protocol.rpc.schema.parseSignedHydratedBlock(listOf(blockWire - "_hash", emptyList<Any>())).hash)
+        val extra = mapOf("schema" to "network.xyo.evil", "value" to "pwned")
+        org.junit.jupiter.api.assertThrows<IllegalArgumentException> {
+            network.xyo.chain.protocol.rpc.schema.parseSignedHydratedBlock(listOf(blockWire, listOf(extra)))
+        }
 
         assertEquals(mapOf("0" to java.math.BigInteger.valueOf(16)), network.xyo.chain.protocol.rpc.schema.parseRewardsMap(mapOf("0" to "0x10")))
         for (invalid in listOf("-1", "0x0X10", "0x", null, "f".repeat(64))) {

@@ -76,17 +76,25 @@ internal fun requireLinkedPredecessorChain(blocks: List<SignedHydratedBlockWithH
 /**
  * Parse a block from the RPC response format: [boundWitness, payloads].
  * The hash is always calculated locally from the canonical wire witness (ignoring any untrusted `_hash`).
+ * Attachment bodies must be committed in the witness `payload_hashes` / `payload_schemas`.
  */
 @Suppress("UNCHECKED_CAST")
 internal fun parseSignedHydratedBlock(raw: Any?): SignedHydratedBlockWithHashMeta {
     val tuple = raw as? List<Any?> ?: error("Expected block tuple [boundWitness, payloads]")
     val bwMap = tuple[0] as Map<String, Any?>
     val payloadsList = tuple.getOrNull(1) as? List<Map<String, Any?>> ?: emptyList()
-    val hash = computeWireHash(bwMap)
     val boundWitness = rpcMoshi.adapter(SignedBlockBoundWitness::class.java).fromJsonValue(bwMap)
         ?: error("Failed to deserialize SignedBlockBoundWitness")
     val payloads = parseRpcPayloads(payloadsList)
-    return SignedHydratedBlockWithHashMeta(boundWitness, payloads, hash)
+    val canonicalWitness = canonicalWireJson(bwMap)
+    val hash = JsonSerializable.bytesToHex(JsonSerializable.sha256(canonicalWitness))
+    val attachments = payloadsList.map { payload ->
+        val schema = payload["schema"] as? String ?: error("Missing attachment schema")
+        schema to JsonSerializable.bytesToHex(JsonSerializable.sha256(canonicalWireJson(payload)))
+    }
+    return SignedHydratedBlockWithHashMeta(boundWitness, payloads, hash).apply {
+        bindWireIdentity(canonicalWitness, attachments)
+    }
 }
 
 /**
